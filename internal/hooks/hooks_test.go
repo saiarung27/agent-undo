@@ -272,3 +272,78 @@ func TestHookCommandQuoting(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+// Dotfile managers make settings files symlinks; install must write
+// through the link and keep the file's permissions.
+func TestInstallKeepsSymlinkAndMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	home := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	dotfiles := filepath.Join(home, "dotfiles", "claude-settings.json")
+	os.MkdirAll(filepath.Dir(dotfiles), 0o755)
+	os.WriteFile(dotfiles, []byte(`{"model":"opus"}`), 0o644)
+	p := ConfigPath("claude", home)
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	os.Symlink(dotfiles, p)
+	if _, _, err := Install("claude", home, "/usr/local/bin/oops hook claude"); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(p); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("settings symlink was replaced by a file")
+	}
+	b, _ := os.ReadFile(dotfiles)
+	if !strings.Contains(string(b), "oops hook claude") || !strings.Contains(string(b), "opus") {
+		t.Fatalf("linked file not updated:\n%s", b)
+	}
+	if fi, _ := os.Stat(dotfiles); fi.Mode().Perm() != 0o644 {
+		t.Fatalf("mode changed to %o", fi.Mode().Perm())
+	}
+}
+
+// Someone else's hook that only mentions oops stays put; ours is found
+// however the binary path is written.
+func TestIsOurs(t *testing.T) {
+	ours := []string{
+		`{"command":"/usr/local/bin/oops hook claude"}`,
+		`{"command":"oops hook gemini"}`,
+		`{"matcher":"Bash","hooks":[{"type":"command","command":"\"C:/Program Files/oops/oops.exe\" hook codex"}]}`,
+		`{"command":"/home/u/go/bin/oops hook cursor","timeout":120}`,
+		`{"command":"/home/u/Downloads/oops-linux-amd64 hook claude"}`,
+	}
+	theirs := []string{
+		`{"command":"/opt/oops-tools/lint hook claude"}`,
+		`{"command":"oops hook claude --extra"}`,
+		`{"command":"echo oops"}`,
+		`{"command":"bash ~/scripts/whoops hook claude"}`,
+		`{"name":"oops","command":"./my-guard.sh"}`,
+	}
+	for _, s := range ours {
+		if !isOurs([]byte(s)) {
+			t.Errorf("should be ours: %s", s)
+		}
+	}
+	for _, s := range theirs {
+		if isOurs([]byte(s)) {
+			t.Errorf("should not be ours: %s", s)
+		}
+	}
+}
+
+// Gemini CLI allows comments in settings.json. oops won't rewrite such a
+// file (the comments would be lost) and prints the entry to add by hand.
+func TestInstallWithCommentsExplains(t *testing.T) {
+	home := t.TempDir()
+	p := ConfigPath("gemini", home)
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	orig := "{\n  // my theme\n  \"theme\": \"dark\"\n}\n"
+	os.WriteFile(p, []byte(orig), 0o644)
+	_, _, err := Install("gemini", home, "/usr/local/bin/oops hook gemini")
+	if err == nil || !strings.Contains(err.Error(), "BeforeTool") || !strings.Contains(err.Error(), "oops hook gemini") {
+		t.Fatalf("want a by-hand snippet, got %v", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != orig {
+		t.Fatal("file with comments was modified")
+	}
+}

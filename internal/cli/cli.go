@@ -614,9 +614,15 @@ func (c *ctx) install(args []string) error {
 		if !contains(hooks.Agents, a) {
 			return fmt.Errorf("unknown agent %q (choose from %s)", a, strings.Join(hooks.Agents, ", "))
 		}
+	}
+	var failed []string
+	for _, a := range agents {
 		path, changed, err := hooks.Install(a, home, hooks.HookCommand(a))
 		if err != nil {
-			return fmt.Errorf("%s: %w", a, err)
+			// Keep going: one unreadable config shouldn't leave the other agents unprotected.
+			fmt.Fprintf(c.err, "%s %-7s not installed: %v\n", c.red("✘"), a, err)
+			failed = append(failed, a)
+			continue
 		}
 		state := "already installed"
 		if changed {
@@ -627,7 +633,12 @@ func (c *ctx) install(args []string) error {
 			fmt.Fprintln(c.out, "          Codex asks you to review new hooks: run /hooks in Codex once and trust it.")
 		}
 	}
-	fmt.Fprintln(c.out, "Restart running agent sessions so they pick up the hook.")
+	if len(failed) < len(agents) {
+		fmt.Fprintln(c.out, "Restart running agent sessions so they pick up the hook.")
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("couldn't install for %s (see above)", strings.Join(failed, ", "))
+	}
 	return nil
 }
 
@@ -640,16 +651,22 @@ func (c *ctx) uninstall(args []string) error {
 	if len(agents) == 0 {
 		agents = hooks.Agents
 	}
+	var failed []string
 	for _, a := range agents {
 		path, changed, err := hooks.Uninstall(a, home)
 		if err != nil {
-			return fmt.Errorf("%s: %w", a, err)
+			fmt.Fprintf(c.err, "%s %-7s %v\n", c.red("✘"), a, err)
+			failed = append(failed, a)
+			continue
 		}
 		if changed {
 			fmt.Fprintf(c.out, "%s removed the oops hook from %s\n", c.green("✔"), path)
 		}
 	}
 	fmt.Fprintf(c.out, "Snapshots are kept in %s; delete that folder to remove them.\n", project.Home())
+	if len(failed) > 0 {
+		return fmt.Errorf("couldn't remove the hook for %s (see above)", strings.Join(failed, ", "))
+	}
 	return nil
 }
 

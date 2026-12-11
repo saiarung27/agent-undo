@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 )
@@ -86,17 +87,45 @@ func entry(agent, command string) (event string, value any) {
 	return "", nil
 }
 
-// isOurs reports whether a hook entry was written by oops.
+// ourCommand matches the command lines HookCommand writes: an oops
+// binary (bare, absolute or quoted, .exe on Windows) then "hook <agent>".
+// The file name may carry a suffix (oops.exe, oops-linux-amd64) when the
+// binary was run from where it was downloaded.
+var ourCommand = regexp.MustCompile(`(?:^|[/\\"])oops[^/\\"\s]*"? hook (?:claude|codex|cursor|gemini)$`)
+
+// isOurs reports whether a hook entry was written by oops: one of its
+// "command" strings is an oops hook command. Someone else's hook that
+// merely mentions oops is left alone.
 func isOurs(raw json.RawMessage) bool {
 	if !bytes.Contains(raw, []byte("oops")) {
 		return false
 	}
-	for _, a := range Agents {
-		if bytes.Contains(raw, []byte(" hook "+a+`"`)) {
-			return true
-		}
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return false
 	}
-	return false
+	var walk func(any) bool
+	walk = func(x any) bool {
+		switch t := x.(type) {
+		case map[string]any:
+			if c, ok := t["command"].(string); ok && ourCommand.MatchString(c) {
+				return true
+			}
+			for _, y := range t {
+				if walk(y) {
+					return true
+				}
+			}
+		case []any:
+			for _, y := range t {
+				if walk(y) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return walk(v)
 }
 
 // Install adds (or refreshes) oops's hook in agent's user config. Other
@@ -107,11 +136,12 @@ func Install(agent, home, command string) (path string, changed bool, err error)
 	if path == "" {
 		return "", false, fmt.Errorf("unknown agent %q (choose from %s)", agent, strings.Join(Agents, ", "))
 	}
+	event, value := entry(agent, command)
 	root, orig, err := loadConfig(path)
 	if err != nil {
-		return path, false, err
+		snippet, _ := json.MarshalIndent(value, "    ", "  ")
+		return path, false, fmt.Errorf("%w\n  To add the hook by hand, put this in the %q list under \"hooks\":\n    %s", err, event, snippet)
 	}
-	event, value := entry(agent, command)
 	hooksObj := root.object("hooks")
 	if agent == "cursor" && !root.has("version") {
 		root.set("version", json.RawMessage("1"))
@@ -134,8 +164,8 @@ func Install(agent, home, command string) (path string, changed bool, err error)
 // Uninstall removes oops's hook entries from agent's config.
 func Uninstall(agent, home string) (path string, changed bool, err error) {
 	path = ConfigPath(agent, home)
-	if _, err := os.Stat(path); err != nil {
-		return path, false, nil
+	if b, err := os.ReadFile(path); err != nil || !bytes.Contains(b, []byte(" hook "+agent)) {
+		return path, false, nil // nothing of ours, so nothing to parse or rewrite
 	}
 	root, orig, err := loadConfig(path)
 	if err != nil {
@@ -169,7 +199,22 @@ func Uninstall(agent, home string) (path string, changed bool, err error) {
 // Installed reports whether agent's config has an oops hook.
 func Installed(agent, home string) bool {
 	b, err := os.ReadFile(ConfigPath(agent, home))
-	return err == nil && isOurs(b)
+	if err != nil {
+		return false
+	}
+	o, err := parseObject(b)
+	if err != nil {
+		return false
+	}
+	h := o.object("hooks")
+	for _, ev := range h.keys {
+		for _, e := range h.array(ev) {
+			if isOurs(e) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func loadConfig(path string) (*object, []byte, error) {
@@ -203,6 +248,16 @@ func writeConfig(path string, root *object, orig []byte) (bool, error) {
 	if orig != nil && bytes.Equal(normalize(orig), normalize(pretty.Bytes())) {
 		return false, nil
 	}
+	// Dotfile managers (stow, chezmoi, home-manager) often make the
+	// settings file a symlink. Write through it, keeping the link and
+	// the file's permissions.
+	mode := os.FileMode(0o600)
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+		if fi, err := os.Stat(real); err == nil {
+			mode = fi.Mode().Perm()
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, err
 	}
@@ -215,10 +270,15 @@ func writeConfig(path string, root *object, orig []byte) (bool, error) {
 		}
 	}
 	tmp := path + ".oops-tmp"
-	if err := os.WriteFile(tmp, pretty.Bytes(), 0o600); err != nil {
+	if err := os.WriteFile(tmp, pretty.Bytes(), mode); err != nil {
 		return false, err
 	}
-	return true, os.Rename(tmp, path)
+	os.Chmod(tmp, mode) // WriteFile's mode is filtered by the umask
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return false, err
+	}
+	return true, nil
 }
 
 func normalize(b []byte) []byte {
