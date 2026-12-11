@@ -26,7 +26,8 @@ try {
 
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     if (-not ($userPath -split ";" | Where-Object { $_ -eq $dir })) {
-        [Environment]::SetEnvironmentVariable("Path", "$userPath;$dir", "User")
+        $newPath = (@($userPath -split ";" | Where-Object { $_ }) + $dir) -join ";"
+        [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
         $env:Path = "$env:Path;$dir"
         Write-Host "Added $dir to your PATH (open a new terminal to pick it up)."
     }

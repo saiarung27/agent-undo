@@ -1,5 +1,7 @@
 # oopsguard: undo for AI coding agents
 
+[![CI](https://github.com/saiarung27/oopsguard/actions/workflows/ci.yml/badge.svg)](https://github.com/saiarung27/oopsguard/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Your coding agent just ran `rm -rf`, `git clean -fdx`, or `prisma migrate reset` on the wrong thing. Type `oops` and your files (and your database) come back.
 
 ```console
@@ -156,7 +158,7 @@ Other people have had the same idea, including [oops-agent](https://github.com/t
 
 ## Contributing
 
-`go test ./...` runs everything. `go test -race ./...` and `golangci-lint run` are what CI runs. Set `OOPS_PG_TEST_URL` to also run the Postgres round-trip test, and `OOPS_BENCH_DIR` to time a real repository.
+Bug reports and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how to run the tests, including against real databases. Please report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 

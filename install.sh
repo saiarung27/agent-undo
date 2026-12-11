@@ -33,8 +33,10 @@ fetch() {
   else wget -qO "$2" "$1"; fi
 }
 echo "Downloading $file..."
-fetch "$url/$file" "$tmp/$file"
-fetch "$url/checksums.txt" "$tmp/checksums.txt"
+if ! fetch "$url/$file" "$tmp/$file" || ! fetch "$url/checksums.txt" "$tmp/checksums.txt"; then
+  echo "oopsguard: couldn't download $url/$file. Check OOPS_VERSION, or see $BASE for releases." >&2
+  exit 1
+fi
 
 want=$(grep " $file\$" "$tmp/checksums.txt" | cut -d' ' -f1)
 if command -v sha256sum >/dev/null 2>&1; then got=$(sha256sum "$tmp/$file" | cut -d' ' -f1)
@@ -55,6 +57,13 @@ chmod 755 "$dir/oops"
 echo "Installed $("$dir/oops" version) to $dir/oops"
 case ":$PATH:" in
   *":$dir:"*) ;;
-  *) echo "Add $dir to your PATH, for example: echo 'export PATH=\"$dir:\$PATH\"' >> ~/.zshrc" ;;
+  *)
+    case "${SHELL:-}" in
+      */bash) rc="~/.bashrc" ;;
+      */fish) rc="" ;;
+      *) rc="~/.zshrc" ;;
+    esac
+    if [ -n "$rc" ]; then echo "Add $dir to your PATH, for example: echo 'export PATH=\"$dir:\$PATH\"' >> $rc"
+    else echo "Add $dir to your PATH: fish_add_path $dir"; fi ;;
 esac
 echo "Next: oops install   (adds the hook to Claude Code, Codex, Cursor and Gemini CLI)"

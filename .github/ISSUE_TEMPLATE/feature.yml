@@ -1,0 +1,15 @@
+name: Feature request
+description: Another agent, database or way oops should help.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong or what's missing
+      description: The situation you were in, in a sentence or two.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like oops to do
