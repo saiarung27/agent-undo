@@ -4,7 +4,7 @@ oopsguard runs inside your coding agent's hook and keeps copies of your files an
 
 ## Reporting a vulnerability
 
-Please report it privately through GitHub: open the **Security** tab of this repository and choose **Report a vulnerability**. Please don't open a public issue for a security problem.
+Please report it privately through GitHub: open the **Security** tab of this repository and choose **Report a vulnerability**. Please don't open a public issue for a security problem. If that button isn't there, open an issue that says only that you have a security report and want a private way to send it, with no details.
 
 Include what you ran, what happened and, if you can, a small way to reproduce it. You'll get a reply within a few days, and a fix is released as soon as it's ready, with credit to you unless you'd rather not.
 
