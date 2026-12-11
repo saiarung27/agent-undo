@@ -272,26 +272,9 @@ func resolve(p, cwd string) (string, bool) {
 }
 
 func inside(root, p string) bool {
-	r := filepath.Clean(root)
-	if real, err := filepath.EvalSymlinks(r); err == nil {
-		r = real
-	}
-	// Resolve the deepest existing parent of p (p itself may not exist).
-	pp := p
-	var tail []string
-	for {
-		if real, err := filepath.EvalSymlinks(pp); err == nil {
-			pp = filepath.Join(append([]string{real}, tail...)...)
-			break
-		}
-		parent := filepath.Dir(pp)
-		if parent == pp {
-			pp = p
-			break
-		}
-		tail = append([]string{filepath.Base(pp)}, tail...)
-		pp = parent
-	}
+	// Resolve both the same way, so a symlink above them (macOS /home, /tmp,
+	// /var) can't make one look outside the other.
+	r, pp := realish(filepath.Clean(root)), realish(p)
 	rel, err := filepath.Rel(r, pp)
 	if err != nil {
 		return false
@@ -304,6 +287,23 @@ func inside(root, p string) bool {
 		}
 	}
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+// realish resolves symlinks in the deepest existing parent of p; p itself may not exist.
+func realish(p string) string {
+	pp := p
+	var tail []string
+	for {
+		if real, err := filepath.EvalSymlinks(pp); err == nil {
+			return filepath.Join(append([]string{real}, tail...)...)
+		}
+		parent := filepath.Dir(pp)
+		if parent == pp {
+			return p
+		}
+		tail = append([]string{filepath.Base(pp)}, tail...)
+		pp = parent
+	}
 }
 
 func isTemp(p string) bool {
