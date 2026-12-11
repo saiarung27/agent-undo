@@ -1,0 +1,66 @@
+name: Install check
+
+# Runs the README's one-line installs against the latest published release on
+# a clean Linux, macOS and Windows machine, then uses the installed oops.
+on:
+  push:
+    branches: [main]
+    paths: [install.sh, install.ps1, .github/workflows/install-check.yml]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: One-line install, as in the README
+        run: curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh
+      - name: Use it
+        run: |
+          set -eu
+          export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+          oops --version
+          mkdir -p "$HOME/.claude" && oops install claude
+          mkdir -p "$RUNNER_TEMP/p/src" && cd "$RUNNER_TEMP/p"
+          echo "uncommitted work" > src/a.py
+          printf '{"cwd":"%s","tool_input":{"command":"rm -rf src"}}' "$PWD" | oops hook claude
+          rm -rf src
+          oops
+          test "$(cat src/a.py)" = "uncommitted work"
+  windows:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    steps:
+      - name: One-line install, as in the README
+        shell: pwsh
+        run: irm https://raw.githubusercontent.com/${{ github.repository }}/main/install.ps1 | iex
+      - name: Use it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:Path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + $env:Path
+          oops --version
+          New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude" | Out-Null
+          oops install claude
+          $p = Join-Path $env:RUNNER_TEMP "p"
+          New-Item -ItemType Directory -Force "$p\src" | Out-Null
+          Set-Location $p
+          Set-Content src\a.py "uncommitted work"
+          $payload = @{ cwd = $p; tool_input = @{ command = "Remove-Item -Recurse src" } } | ConvertTo-Json -Compress
+          $payload | oops hook claude
+          if ($LASTEXITCODE -ne 0) { throw "hook failed" }
+          Remove-Item -Recurse -Force src
+          oops
+          if ((Get-Content src\a.py) -ne "uncommitted work") { throw "not restored" }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -19,8 +20,18 @@ import (
 	"github.com/saiarung27/oops-guard/internal/store"
 )
 
-// Version is set at build time.
+// Version is set at build time by the release build. `go install ...@v0.1.0`
+// doesn't set it, so it falls back to the module version Go recorded.
 var Version = "dev"
+
+func init() {
+	if Version != "dev" {
+		return
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		Version = strings.TrimPrefix(bi.Main.Version, "v")
+	}
+}
 
 const usage = `oopsguard: undo for AI coding agents.
 
