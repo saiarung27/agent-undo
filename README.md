@@ -89,6 +89,18 @@ Measured on a copy of [microsoft/vscode](https://github.com/microsoft/vscode): 2
 | Read-only command (`git status`) | 3 ms |
 | `oops` after `rm -rf src` (15,043 files restored) | 0.8 s |
 
+On a much bigger repo, a shallow clone of the Linux kernel (97,399 files, 2.2 GB with `.git`), same machine:
+
+| What | Time |
+|---|---|
+| First snapshot | 8.9 s |
+| Snapshot when nothing changed | 0.3 s |
+| Snapshot after 20,000 files changed | 3.4 s |
+| `oops` after `rm -rf drivers` | 5.1 s |
+| `oops` after deleting everything, `.git` included | 22.8 s, exact match |
+
+A synthetic folder of 250,000 small files takes 0.8 s per snapshot when nothing changed, with about 400 MB of memory at the peak. Each saved file is its own object, so many tiny files cost about 4 KB of disk each in the store.
+
 The first snapshot copies everything once (on ext4 the store was 517 MB for this repo; on APFS or btrfs it's close to zero because files are cloned). After that, a snapshot only reads files that changed. What made the difference, measured on this repo:
 
 - **Skipping read-only commands** removes the snapshot entirely for most agent commands.
@@ -116,7 +128,7 @@ Windows is the least tested platform: CI runs the full test suite there, but I h
 
 Honest limits, so you know when not to rely on it:
 
-- **Ignored folders aren't snapshotted:** `node_modules`, `.venv`, `.next`, `target` (Rust) and other folders that a package manager can rebuild. Add `!node_modules/` to a `.oopsignore` file to include one. Files over 256 MB are skipped too (`OOPS_MAX_FILE_MB`).
+- **Ignored folders aren't snapshotted:** `node_modules`, `.venv`, `.next`, `target` (Rust) and other folders that a package manager can rebuild. Add `!node_modules/` to a `.oopsignore` file to include one. Files over 256 MB are skipped too (`OOPS_MAX_FILE_MB`), except git's own pack files, so a deleted `.git` always comes back whole. If a skipped file is gone when you restore, `oops` lists it.
 - **Only the project folder.** The project is the nearest folder with `.git` (or the agent's working folder). Changes elsewhere aren't saved; oopsguard asks before deletions it can see outside the project, but it can't see what a script does internally.
 - **No network side effects.** A `git push --force`, a deploy, an API call or an email can't be undone by restoring files.
 - **Remote and production databases need the dump tool installed** (`pg_dump`, `mysqldump`, `mongodump`) and the credentials in your environment or `.env`. Backups don't keep passwords, so `oops db restore` needs them again. If oops can't back up a database, it asks before the command runs; it can't back up a database it can't find, such as one reached only from inside a script.

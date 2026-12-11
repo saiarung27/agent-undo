@@ -65,7 +65,7 @@ $OOPS_HOME/
 
 1. Walk the project in parallel (up to 32 workers), skipping ignored folders: built-in defaults for rebuildable folders (`node_modules`, `.venv`, `.next`, `target` when there's a `Cargo.toml`...) plus a `.oopsignore` with gitignore-style patterns and `!` to re-include. `.gitignore` is not used, because it typically lists `.env` and other local files that are exactly what you'd want back. `.git` is included: losing it means losing history.
 2. For each file, reuse the previous snapshot's hash if size, mtime, inode and ctime all match **and** the file's mtime and ctime are at least 2 seconds older than the start of the previous snapshot. The second condition handles the "racy git" problem: a file modified in the same clock tick as the previous scan can have its contents change without its timestamp changing, so it's re-read.
-3. Hash and store the remaining files in parallel. Files that can't be read (permissions, Windows locks), files over `OOPS_MAX_FILE_MB`, and fifos, sockets and devices (never opened, since reading a fifo blocks) are recorded as **present but not saved**, and the hook lists them in its note. If a readable file can't be *written to the store* (disk full, quota, I/O error), the whole snapshot fails instead, so a full disk is never mistaken for an unreadable file. This matters: if they were simply left out, a restore would think they didn't exist and delete them.
+3. Hash and store the remaining files in parallel. Files that can't be read (permissions, Windows locks), files over `OOPS_MAX_FILE_MB` (except git's read-only object and pack files, which git never changes, so they are copied once and reused; without them a restored `.git` is broken), and fifos, sockets and devices (never opened, since reading a fifo blocks) are recorded as **present but not saved**, and the hook lists them in its note. If a readable file can't be *written to the store* (disk full, quota, I/O error), the whole snapshot fails instead, so a full disk is never mistaken for an unreadable file. This matters: if they were simply left out, a restore would think they didn't exist and delete them.
 4. If the result is identical to the previous automatic snapshot, don't write a new one; just append the command to the previous snapshot's list. An agent running `npm test` 40 times makes one snapshot, not 40.
 5. Prune if the project has more than `OOPS_KEEP + 20` snapshots.
 
@@ -122,7 +122,7 @@ A restore:
 | Corrupt object in the store | Detected by hash on restore; that file is reported and left alone. |
 | Corrupt manifest | That snapshot is reported unreadable and skipped; GC refuses to run. |
 | Project deleted along with the shell's working folder | `oops` matches the deleted path against known projects; or use `oops -C path`. |
-| Project or file too big | Over `OOPS_MAX_FILES`: no snapshot, with a note. Over `OOPS_MAX_FILE_MB`: that file is "present but not saved". |
+| Project or file too big | Over `OOPS_MAX_FILES`: no snapshot, with a note. Over `OOPS_MAX_FILE_MB`: that file is "present but not saved", and if it is missing after a restore, the restore lists it. |
 | Hook config file is invalid JSON | `oops install` refuses to rewrite it. It saves a `.oops-backup` of the original the first time it edits a file. |
 
 ## 9. Testing
@@ -130,5 +130,8 @@ A restore:
 - Unit tests for the parser, classifier, database detection and target resolution, manifest encoding.
 - Store tests for every failure mode above that can be simulated: interrupted restores, corrupt objects and manifests, symlink escapes, read-only files and folders, unreadable and oversized files, case-only renames, concurrent snapshots, 10,000-file folders.
 - End-to-end tests that build the binary, send each agent's real hook JSON, wreck the project and run `oops`; install into a fake home and run the installed hook command through a shell.
-- Database tests including a live Postgres round trip when `OOPS_PG_TEST_URL` is set (CI runs it with a Postgres service).
+- Database tests with live round trips against real Postgres, MySQL, MariaDB and MongoDB servers (CI runs all four as services and fails if any of these tests is skipped), both directly and through each agent's hook.
+- Real destructive commands (`rm -rf`, `git reset --hard`, `git clean -fdx`, `git checkout .`, `mv`, `find -delete` and more) run through each of the four agents' hooks against a real git repo with uncommitted work, ignored files, symlinks, binaries and a nested repo, then checked byte for byte after `oops`.
+- Edge cases: fifos, odd file names, very deep folders, symlink loops, a 150 MB file and a 1 TB sparse file, 24 agents at once, processes killed halfway through a snapshot or restore, a full disk, restores over files that changed shape.
+- Stress runs on the Linux kernel and on 250,000 small files (numbers in the README).
 - CI runs everything with the race detector on Linux, macOS and Windows.

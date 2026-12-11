@@ -370,7 +370,7 @@ func (s *Store) scan(prev []Entry, prevStart int64, store bool) ([]Entry, scanSt
 			e.Size = info.Size()
 			e.MTime = info.ModTime().UnixNano()
 			e.Ino, e.CTime = fileID(info)
-			if e.Size > maxFile {
+			if e.Size > maxFile && !gitObject(rel, info.Mode()) {
 				st.skipped = append(st.skipped, rel+": larger than OOPS_MAX_FILE_MB")
 				entries = append(entries, Entry{Path: rel, Type: "x"})
 				continue
@@ -543,6 +543,18 @@ func (s *Store) putObject(src string) (sum string, cow, isNew bool, err error) {
 		return "", false, false, err
 	}
 	return sum, cow, true, nil
+}
+
+// gitObject reports whether rel is one of git's read-only object files
+// (packs, indexes, loose objects). Git writes these once and never
+// changes them, so the size limit doesn't apply: a big pack is copied
+// once and reused by every later snapshot, and without it a restored
+// .git is broken.
+func gitObject(rel string, mode fs.FileMode) bool {
+	if mode.Perm()&0o222 != 0 {
+		return false
+	}
+	return strings.HasPrefix(rel, ".git/objects/") || strings.Contains(rel, "/.git/objects/")
 }
 
 // --- taking snapshots ----------------------------------------------------
@@ -909,6 +921,16 @@ func (s *Store) restoreFrom(snap, backup *Snapshot, paths []string) (*RestoreRes
 	}
 	close(jobs)
 	wg.Wait()
+	// Paths the snapshot saw but couldn't save (too big, unreadable): if
+	// they are gone now, say so rather than report a clean restore.
+	for _, e := range target {
+		if e.Type != "x" {
+			continue
+		}
+		if _, err := os.Lstat(abs(e.Path)); os.IsNotExist(err) {
+			res.Problems = append(res.Problems, e.Path+": not saved in that snapshot (too big or unreadable), so it couldn't be brought back")
+		}
+	}
 	sort.Strings(res.Problems)
 	// 3. Folder permissions last, so read-only folders don't block writes.
 	for i := len(target) - 1; i >= 0; i-- {

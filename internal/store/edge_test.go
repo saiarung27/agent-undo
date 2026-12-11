@@ -346,3 +346,30 @@ func TestStoreWriteFailureFailsTheSnapshot(t *testing.T) {
 		t.Fatalf("a broken snapshot was recorded: %+v", ms)
 	}
 }
+
+// A git pack bigger than the size limit is still saved (a .git restored
+// without it is broken), while another big file that is gone after a
+// restore is reported, not passed over in silence.
+func TestBigGitPackIsSavedAndMissingFilesAreReported(t *testing.T) {
+	s, root := setup(t)
+	t.Setenv("OOPS_MAX_FILE_MB", "1")
+	pack := ".git/objects/pack/pack-1.pack"
+	write(t, root, pack, strings.Repeat("p", 2<<20))
+	os.Chmod(filepath.Join(root, filepath.FromSlash(pack)), 0o444)
+	write(t, root, "model.bin", strings.Repeat("m", 2<<20))
+	take(t, s, "x")
+	os.Chmod(filepath.Join(root, filepath.FromSlash(pack)), 0o644) // Windows can't delete read-only files
+	os.RemoveAll(filepath.Join(root, ".git"))
+	os.Remove(filepath.Join(root, "model.bin"))
+	res, err := s.Undo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read(t, root, pack) != strings.Repeat("p", 2<<20) {
+		t.Fatal("git pack not restored")
+	}
+	os.Chmod(filepath.Join(root, filepath.FromSlash(pack)), 0o644)
+	if len(res.Problems) != 1 || !strings.HasPrefix(res.Problems[0], "model.bin: not saved") {
+		t.Fatalf("problems = %v", res.Problems)
+	}
+}
