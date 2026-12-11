@@ -86,6 +86,7 @@ jobs:
           OOPS_MARIADB_TEST_URL: mysql://root:oops@127.0.0.1:3307/
           OOPS_MONGO_TEST_URL: mongodb://127.0.0.1:27017/
         run: |
+          set -o pipefail
           go test -count=1 -v -run 'RoundTrip|Live' ./internal/dbguard/ ./cmd/oops/ 2>&1 | tee "$RUNNER_TEMP/db.txt"
           # A skipped test here means a server or client was missing: fail.
           if grep -- '--- SKIP' "$RUNNER_TEMP/db.txt"; then exit 1; fi

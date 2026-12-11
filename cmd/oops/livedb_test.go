@@ -33,7 +33,7 @@ func firstOnPath(names ...string) string {
 	return ""
 }
 
-func hookThenRestore(t *testing.T, e *env, agent, cmd string, runIt func(), check func() string) {
+func hookThenRestore(t *testing.T, e *env, agent, cmd string, runIt func(), check func() string, restoreArgs ...string) {
 	t.Helper()
 	want := check()
 	out, stderr, code := e.oops(e.proj, payload(agent, cmd, e.proj), "hook", agent)
@@ -48,7 +48,7 @@ func hookThenRestore(t *testing.T, e *env, agent, cmd string, runIt func(), chec
 	if !strings.Contains(list, "#1") {
 		t.Fatalf("no backup listed:\n%s", list)
 	}
-	if out, stderr, code := e.oops(e.proj, "", "db", "restore", "1", "-y"); code != 0 {
+	if out, stderr, code := e.oops(e.proj, "", append([]string{"db", "restore", "1", "-y"}, restoreArgs...)...); code != 0 {
 		t.Fatalf("db restore: %s %s", out, stderr)
 	}
 	if got := check(); got != want {
@@ -72,7 +72,10 @@ func TestLivePostgresThroughHook(t *testing.T) {
 		func() string {
 			out, _ := exec.Command("psql", db, "-tAc", "select string_agg(name, ',' order by id) from users").CombinedOutput()
 			return strings.TrimSpace(string(out))
-		})
+		},
+		// Backups never store a password. If the URL had one, the user
+		// passes it again, as the error message tells them to.
+		"--url", db)
 	liveRun(t, nil, "psql", admin, "-c", "DROP DATABASE IF EXISTS oops_e2e")
 }
 
