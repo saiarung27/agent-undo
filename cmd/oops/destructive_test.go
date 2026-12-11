@@ -21,11 +21,24 @@ import (
 	"testing"
 )
 
+// quietGit stops git from doing upkeep in the background (newer git starts
+// maintenance after a commit), in every repo a test makes, nested ones too.
+// That upkeep writes files such as .git/objects/maintenance.lock while a test
+// compares the folder before and after.
+var quietGit = []string{
+	"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+	"GIT_CONFIG_COUNT=3",
+	"GIT_CONFIG_KEY_0=maintenance.auto", "GIT_CONFIG_VALUE_0=false",
+	"GIT_CONFIG_KEY_1=gc.auto", "GIT_CONFIG_VALUE_1=0",
+	"GIT_CONFIG_KEY_2=core.fsmonitor", "GIT_CONFIG_VALUE_2=false",
+}
+
 func run(t *testing.T, dir, name string, args ...string) string {
 	t.Helper()
 	c := exec.Command(name, args...)
 	c.Dir = dir
-	c.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid", "GIT_CONFIG_GLOBAL=/dev/null")
+	c.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid")
+	c.Env = append(c.Env, quietGit...)
 	out, err := c.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s %v: %v\n%s", name, args, err, out)
@@ -122,7 +135,7 @@ func fingerprint(t *testing.T, root string) string {
 	st.Dir = root
 	// Without this, git status may rewrite .git/index (to refresh file times)
 	// right after it was hashed above, and the comparison flakes.
-	st.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_CONFIG_GLOBAL=/dev/null")
+	st.Env = append(append(os.Environ(), quietGit...), "GIT_OPTIONAL_LOCKS=0")
 	out, _ := st.CombinedOutput()
 	var st2 []string
 	for _, l := range strings.Split(string(out), "\n") {
@@ -193,7 +206,8 @@ func TestRealDestructiveCommandsThroughEveryHook(t *testing.T) {
 				}
 				sh := exec.Command("sh", "-c", cmd)
 				sh.Dir = e.proj
-				sh.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid", "GIT_CONFIG_GLOBAL=/dev/null")
+				sh.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid")
+				sh.Env = append(sh.Env, quietGit...)
 				if b, err := sh.CombinedOutput(); err != nil {
 					t.Fatalf("command failed: %v\n%s", err, b)
 				}
@@ -223,6 +237,7 @@ func TestSeveralCommandsThenRestoreTheFirst(t *testing.T) {
 		e.oops(e.proj, payload("claude", cmd, e.proj), "hook", "claude")
 		sh := exec.Command("sh", "-c", cmd)
 		sh.Dir = e.proj
+		sh.Env = append(os.Environ(), quietGit...)
 		sh.Run()
 	}
 	list, _, _ := e.oops(e.proj, "", "list")

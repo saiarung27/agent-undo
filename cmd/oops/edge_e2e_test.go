@@ -25,6 +25,7 @@ func hookAndRun(t *testing.T, e *env, cmd string) {
 	}
 	sh := exec.Command("sh", "-c", cmd)
 	sh.Dir = e.proj
+	sh.Env = append(os.Environ(), quietGit...)
 	if out, err := sh.CombinedOutput(); err != nil {
 		t.Fatalf("%s: %v\n%s", cmd, err, out)
 	}
