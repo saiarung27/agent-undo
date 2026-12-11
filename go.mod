@@ -1,4 +1,4 @@
-module github.com/saiarung27/agent-undo
+module github.com/saiarung27/oopsguard
 
 go 1.24.7
 

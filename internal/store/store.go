@@ -29,8 +29,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/saiarung27/agent-undo/internal/clone"
-	"github.com/saiarung27/agent-undo/internal/project"
+	"github.com/saiarung27/oopsguard/internal/clone"
+	"github.com/saiarung27/oopsguard/internal/project"
 )
 
 // Snapshot kinds.

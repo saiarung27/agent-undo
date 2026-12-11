@@ -13,16 +13,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/saiarung27/agent-undo/internal/dbguard"
-	"github.com/saiarung27/agent-undo/internal/hooks"
-	"github.com/saiarung27/agent-undo/internal/project"
-	"github.com/saiarung27/agent-undo/internal/store"
+	"github.com/saiarung27/oopsguard/internal/dbguard"
+	"github.com/saiarung27/oopsguard/internal/hooks"
+	"github.com/saiarung27/oopsguard/internal/project"
+	"github.com/saiarung27/oopsguard/internal/store"
 )
 
 // Version is set at build time.
 var Version = "dev"
 
-const usage = `oops: undo for AI coding agents.
+const usage = `oopsguard: undo for AI coding agents.
 
 Before your agent runs a shell command, oops snapshots the project (and
 backs up databases the command could wipe). If something goes wrong:
@@ -48,7 +48,7 @@ Setup:
   oops prune               delete old snapshots (keeps the newest 200 / 14 days)
 
 Options: -C DIR to act on another project folder.
-Docs: https://github.com/saiarung27/agent-undo
+Docs: https://github.com/saiarung27/oopsguard
 `
 
 // Main runs the CLI and returns the process exit code.
@@ -91,7 +91,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "run":
 		return c.runCmd(rest)
 	case "version", "--version", "-v":
-		fmt.Fprintln(stdout, "oops", Version)
+		fmt.Fprintln(stdout, "oopsguard", Version)
 		return 0
 	case "help", "--help", "-h":
 		fmt.Fprint(stdout, usage)
@@ -656,7 +656,7 @@ func (c *ctx) uninstall(args []string) error {
 func (c *ctx) status() error {
 	home := project.Home()
 	h, _ := os.UserHomeDir()
-	fmt.Fprintf(c.out, "oops %s\nData folder: %s (%s)\n", Version, home, human(dirSize(home)))
+	fmt.Fprintf(c.out, "oopsguard %s\nData folder: %s (%s)\n", Version, home, human(dirSize(home)))
 	fmt.Fprintln(c.out, "Agents:")
 	for _, a := range hooks.Agents {
 		st := "not installed"

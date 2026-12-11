@@ -1,14 +1,14 @@
-# Installs the latest oops release on Windows.
-#   irm https://raw.githubusercontent.com/saiarung27/agent-undo/main/install.ps1 | iex
+# Installs the latest oopsguard release on Windows.
+#   irm https://raw.githubusercontent.com/saiarung27/oopsguard/main/install.ps1 | iex
 # Options: $env:OOPS_VERSION = "v0.1.0"; $env:OOPS_INSTALL_DIR = "C:\tools"
 $ErrorActionPreference = "Stop"
-$repo = "saiarung27/agent-undo"
+$repo = "saiarung27/oopsguard"
 $base = if ($env:OOPS_DOWNLOAD_BASE) { $env:OOPS_DOWNLOAD_BASE } else { "https://github.com/$repo/releases" }
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
 $url = if ($env:OOPS_VERSION) { "$base/download/$($env:OOPS_VERSION)" } else { "$base/latest/download" }
-$file = "oops_windows_$arch.zip"
+$file = "oopsguard_windows_$arch.zip"
 
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ("oops-" + [Guid]::NewGuid())
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("oopsguard-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
     Write-Host "Downloading $file..."
@@ -20,7 +20,7 @@ try {
     if (-not $want -or $want -ne $got) { throw "checksum mismatch for $file; not installing" }
     Expand-Archive -Path "$tmp\$file" -DestinationPath $tmp -Force
 
-    $dir = if ($env:OOPS_INSTALL_DIR) { $env:OOPS_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\oops" }
+    $dir = if ($env:OOPS_INSTALL_DIR) { $env:OOPS_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\oopsguard" }
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     Copy-Item "$tmp\oops.exe" (Join-Path $dir "oops.exe") -Force
 

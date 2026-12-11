@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/saiarung27/agent-undo/internal/classify"
-	"github.com/saiarung27/agent-undo/internal/dbguard"
-	"github.com/saiarung27/agent-undo/internal/project"
-	"github.com/saiarung27/agent-undo/internal/store"
+	"github.com/saiarung27/oopsguard/internal/classify"
+	"github.com/saiarung27/oopsguard/internal/dbguard"
+	"github.com/saiarung27/oopsguard/internal/project"
+	"github.com/saiarung27/oopsguard/internal/store"
 )
 
 // Input is what an agent is about to run.

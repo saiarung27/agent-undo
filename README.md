@@ -1,4 +1,4 @@
-# oops: undo for AI coding agents
+# oopsguard: undo for AI coding agents
 
 Your coding agent just ran `rm -rf`, `git clean -fdx`, or `prisma migrate reset` on the wrong thing. Type `oops` and your files (and your database) come back.
 
@@ -9,25 +9,25 @@ $ oops
 Changed your mind? oops redo
 ```
 
-`oops` hooks into **Claude Code, Codex, Cursor and Gemini CLI**. Before the agent runs a shell command, oops takes a snapshot of the project folder. Before a command that can wipe a database, it takes a database backup. It's one Go binary with no daemon and no account, and your files never leave your machine.
+oopsguard hooks into **Claude Code, Codex, Cursor and Gemini CLI**. Before the agent runs a shell command, it takes a snapshot of the project folder. Before a command that can wipe a database, it takes a database backup. It's one Go binary with no daemon and no account, and your files never leave your machine. You use it through one short command: `oops`.
 
 ## Install
 
 macOS and Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/saiarung27/agent-undo/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/saiarung27/oopsguard/main/install.sh | sh
 oops install          # adds the hook to every agent it finds
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/saiarung27/agent-undo/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/saiarung27/oopsguard/main/install.ps1 | iex
 oops install
 ```
 
-From source (Go 1.24+): `go install github.com/saiarung27/agent-undo/cmd/oops@latest`
+From source (Go 1.24+): `go install github.com/saiarung27/oopsguard/cmd/oops@latest`
 
 The install scripts download a release binary and check its SHA-256 before installing it.
 
@@ -37,7 +37,7 @@ Restart running agent sessions after `oops install`. Codex asks you to trust new
 
 Agents run shell commands in your project all day, and you approve most of them without reading closely. Every so often one is wrong: a cleanup that deletes the source folder, a "reset" that drops the dev database, a `git checkout .` that throws away an afternoon of uncommitted work. Git only protects what you committed, and agents usually work on what you haven't committed yet.
 
-oops is a safety net for that gap. It doesn't try to guess which commands are dangerous; it snapshots before every command that could change files, and makes undoing it one word.
+oopsguard is a safety net for that gap. It doesn't try to guess which commands are dangerous; it snapshots before every command that could change files, and makes undoing it one word.
 
 ## Demo
 
@@ -70,10 +70,10 @@ Every command takes `-C DIR` to act on another folder, including one that was de
 - **Snapshots live outside the project**, in `~/.local/share/oops` (Linux and macOS) or `%LOCALAPPDATA%\oops` (Windows). Deleting the project, or `rm -rf .git`, can't delete them.
 - **Content-addressed and incremental.** Each file is stored once by its SHA-256. A snapshot is a compact list of paths and hashes. Files whose size, modification time, inode and change time are unchanged aren't read again.
 - **Copy-on-write where the disk supports it.** On APFS (macOS) and btrfs/XFS (Linux) new files are cloned, so a snapshot costs almost no time or space. Elsewhere they're copied.
-- **Read-only commands are skipped.** `ls`, `cat`, `git status`, `grep` and about 80 other commands that can't change files don't trigger a snapshot. Anything oops isn't sure about gets one.
+- **Read-only commands are skipped.** `ls`, `cat`, `git status`, `grep` and about 80 other commands that can't change files don't trigger a snapshot. Anything oopsguard isn't sure about gets one.
 - **Restores are safe to interrupt and to undo.** oops saves the current state before every restore (that's what `oops redo` uses), writes each file to a temporary name, checks its hash, then renames it into place. A restore that was killed halfway can simply be run again.
-- **Databases.** Before a command that can destroy data (`DROP`, `TRUNCATE`, `DELETE` without `WHERE`, `prisma migrate reset`, `rails db:drop`, `manage.py flush`, `artisan migrate:fresh`, `supabase db reset`, `docker compose down -v` and the reset commands of about 15 other migration tools), oops finds the database from the command, the environment and the project's `.env`, Prisma schema or Rails `database.yml`, and backs it up with `pg_dump`, `mysqldump`, `mongodump` or a SQLite copy. **If it can't make a backup, it stops and asks you** instead of letting the command run.
-- **Outside the project.** If a command deletes or overwrites something outside the project folder (`rm -rf ~/Documents`), oops can't undo that, so it asks you first.
+- **Databases.** Before a command that can destroy data (`DROP`, `TRUNCATE`, `DELETE` without `WHERE`, `prisma migrate reset`, `rails db:drop`, `manage.py flush`, `artisan migrate:fresh`, `supabase db reset`, `docker compose down -v` and the reset commands of about 15 other migration tools), oopsguard finds the database from the command, the environment and the project's `.env`, Prisma schema or Rails `database.yml`, and backs it up with `pg_dump`, `mysqldump`, `mongodump` or a SQLite copy. **If it can't make a backup, it stops and asks you** instead of letting the command run.
+- **Outside the project.** If a command deletes or overwrites something outside the project folder (`rm -rf ~/Documents`), oopsguard can't undo that, so it asks you first.
 
 The details, including the threat model and what happens when things fail, are in [DESIGN.md](DESIGN.md).
 
@@ -112,17 +112,17 @@ What we tried and didn't ship: path-scoped snapshots based on parsing the comman
 
 Windows is the least tested platform: CI runs the full test suite there, but I haven't used it on a real Windows machine with each agent yet. Windows snapshots don't use ReFS/Dev Drive block cloning yet, so they use more disk space.
 
-## What oops doesn't do
+## What oopsguard doesn't do
 
 Honest limits, so you know when not to rely on it:
 
 - **Ignored folders aren't snapshotted:** `node_modules`, `.venv`, `.next`, `target` (Rust) and other folders that a package manager can rebuild. Add `!node_modules/` to a `.oopsignore` file to include one. Files over 256 MB are skipped too (`OOPS_MAX_FILE_MB`).
-- **Only the project folder.** The project is the nearest folder with `.git` (or the agent's working folder). Changes elsewhere aren't saved; oops asks before deletions it can see outside the project, but it can't see what a script does internally.
+- **Only the project folder.** The project is the nearest folder with `.git` (or the agent's working folder). Changes elsewhere aren't saved; oopsguard asks before deletions it can see outside the project, but it can't see what a script does internally.
 - **No network side effects.** A `git push --force`, a deploy, an API call or an email can't be undone by restoring files.
 - **Remote and production databases need the dump tool installed** (`pg_dump`, `mysqldump`, `mongodump`) and the credentials in your environment or `.env`. Backups don't keep passwords, so `oops db restore` needs them again. If oops can't back up a database, it asks before the command runs; it can't back up a database it can't find, such as one reached only from inside a script.
 - **Snapshots are taken before each command, not during it.** If a long command half-finishes and the agent keeps working, `oops` goes back one command at a time.
-- **"Ask" isn't supported by Codex and Cursor hooks.** There, oops blocks the risky command and tells the agent to ask you; you run it yourself or set `OOPS_OUTSIDE=allow` / `OOPS_DB=off`.
-- **oops fails open.** If oops itself breaks (disk full, permission problem), the command still runs and the agent sees a note. Set `OOPS_STRICT=1` to block commands when a snapshot fails.
+- **"Ask" isn't supported by Codex and Cursor hooks.** There, oopsguard blocks the risky command and tells the agent to ask you; you run it yourself or set `OOPS_OUTSIDE=allow` / `OOPS_DB=off`.
+- **oopsguard fails open.** If oopsguard itself breaks (disk full, permission problem), the command still runs and the agent sees a note. Set `OOPS_STRICT=1` to block commands when a snapshot fails.
 - **It's a safety net, not a backup.** Snapshots are on the same disk as your project, and old ones are deleted (newest 200 kept, nothing older than 14 days).
 
 ## Settings
@@ -136,11 +136,11 @@ Honest limits, so you know when not to rely on it:
 | `OOPS_DB_TIMEOUT` | 90 | Seconds to wait for a database dump |
 | `OOPS_OUTSIDE` | ask | `allow` or `deny` for deletions outside the project |
 | `OOPS_STRICT` | off | `1` blocks commands when a snapshot fails |
-| `OOPS_DISABLE` | off | `1` turns oops off |
+| `OOPS_DISABLE` | off | `1` turns oopsguard off |
 
 ## Similar projects
 
-Other people have had the same idea, including [oops-agent](https://github.com/theturuk/oops-agent), [peaktwilight/agent-undo](https://github.com/peaktwilight/agent-undo) and [unwreck](https://github.com/ayushdoesdev/unwreck). oops focuses on database backups, the four main agents, Windows support and restore safety.
+Other people have had the same idea, including [oops-agent](https://github.com/theturuk/oops-agent), [peaktwilight/agent-undo](https://github.com/peaktwilight/agent-undo) and [unwreck](https://github.com/ayushdoesdev/unwreck). oopsguard focuses on database backups, the four main agents, Windows support and restore safety.
 
 ## Contributing
 

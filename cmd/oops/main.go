@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/saiarung27/agent-undo/internal/cli"
+	"github.com/saiarung27/oopsguard/internal/cli"
 )
 
 func main() {

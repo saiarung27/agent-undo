@@ -2,7 +2,7 @@ package store
 
 import (
 	"errors"
-	"github.com/saiarung27/agent-undo/internal/project"
+	"github.com/saiarung27/oopsguard/internal/project"
 	"os"
 	"path/filepath"
 	"sort"

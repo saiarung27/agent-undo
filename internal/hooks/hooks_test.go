@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/saiarung27/agent-undo/internal/store"
+	"github.com/saiarung27/oopsguard/internal/store"
 )
 
 func TestParseInput(t *testing.T) {

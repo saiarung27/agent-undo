@@ -1,6 +1,6 @@
-# oops design notes
+# oopsguard design notes
 
-This document explains what oops protects against, how it stores and restores data, and how it behaves when something goes wrong. The code is the final word; this is the reasoning behind it.
+This document explains what oopsguard (command: `oops`) protects against, how it stores and restores data, and how it behaves when something goes wrong. The code is the final word; this is the reasoning behind it.
 
 ## 1. Threat model
 
