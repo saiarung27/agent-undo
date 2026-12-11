@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"github.com/saiarung27/agent-undo/internal/project"
 	"os"
 	"path/filepath"
 	"sort"
@@ -293,7 +294,7 @@ func TestStoreInsideProjectRefused(t *testing.T) {
 
 func TestKnownRoots(t *testing.T) {
 	s, root := setup(t)
-	if rs := KnownRoots(s.Home); len(rs) != 1 || rs[0] != root {
+	if rs := KnownRoots(s.Home); len(rs) != 1 || rs[0] != project.Canonical(root) {
 		t.Fatalf("roots %v", rs)
 	}
 }

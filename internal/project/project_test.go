@@ -34,3 +34,16 @@ func TestTooBroad(t *testing.T) {
 		t.Fatal("expected too broad")
 	}
 }
+
+func TestCanonicalKeepsDeletedTail(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	want, _ := filepath.EvalSymlinks(real)
+	got := Canonical(filepath.Join(link, "gone", "deeper"))
+	if got != filepath.Join(want, "gone", "deeper") {
+		t.Fatalf("got %s", got)
+	}
+}

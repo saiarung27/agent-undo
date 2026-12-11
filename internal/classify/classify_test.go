@@ -3,6 +3,7 @@ package classify
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -84,5 +85,17 @@ func TestOutside(t *testing.T) {
 	}
 	if got := Outside("ls ~/Documents", root, root); len(got) != 0 {
 		t.Errorf("ls should not be flagged: %v", got)
+	}
+}
+
+func TestWindowsBackslashPaths(t *testing.T) {
+	old := windowsPaths
+	windowsPaths = true
+	defer func() { windowsPaths = old }()
+	p := Parse(`Remove-Item -Recurse C:\Users\me\docs "D:\data dir\x" a\ b`)
+	got := p.Segments[0].Words
+	want := []string{"Remove-Item", "-Recurse", `C:\Users\me\docs`, `D:\data dir\x`, "a b"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("got %q", got)
 	}
 }

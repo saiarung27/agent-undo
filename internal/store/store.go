@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/saiarung27/agent-undo/internal/clone"
@@ -113,8 +114,8 @@ type projectFile struct {
 
 // Open returns the store for root, creating it if needed.
 func Open(home, root string) (*Store, error) {
-	root = filepath.Clean(root)
-	if project.Inside(root, home) {
+	root = project.Canonical(root)
+	if project.Inside(root, project.Canonical(home)) {
 		// The store must never live inside the folder it protects.
 		return nil, fmt.Errorf("oops data folder %s is inside %s; set OOPS_HOME somewhere else", home, root)
 	}
@@ -461,6 +462,15 @@ const tempPrefix = ".oops-tmp-"
 
 func isTemp(name string) bool { return strings.HasPrefix(name, tempPrefix) }
 
+var tempSeq atomic.Uint64
+
+// uniqueName returns a temp file name that no other goroutine or process
+// will pick. The clock alone isn't enough: on Windows, parallel workers
+// can read the same time.Now() value.
+func uniqueName(prefix string) string {
+	return fmt.Sprintf("%s%d-%d-%d", prefix, os.Getpid(), time.Now().UnixNano(), tempSeq.Add(1))
+}
+
 func walkWorkers() int {
 	n := runtime.NumCPU() * 4 // folder listing waits on the disk more than the CPU
 	if n > 32 {
@@ -480,7 +490,7 @@ func shortErr(err error) string {
 // putObject copies src into the object store and returns its hash.
 func (s *Store) putObject(src string) (sum string, cow, isNew bool, err error) {
 	tmpDir := filepath.Join(s.Home, "objects", "tmp")
-	tmp := filepath.Join(tmpDir, fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano()))
+	tmp := filepath.Join(tmpDir, uniqueName(""))
 	sum, cow, err = clone.File(src, tmp, 0o400)
 	if err != nil {
 		os.Remove(tmp)
@@ -499,6 +509,11 @@ func (s *Store) putObject(src string) (sum string, cow, isNew bool, err error) {
 	}
 	if err := os.Rename(tmp, dst); err != nil {
 		os.Remove(tmp)
+		if _, serr := os.Stat(dst); serr == nil {
+			// Another snapshot stored the same contents meanwhile
+			// (Windows won't rename over a read-only file).
+			return sum, cow, false, nil
+		}
 		return "", false, false, err
 	}
 	return sum, cow, true, nil
@@ -883,7 +898,7 @@ func (s *Store) restoreFrom(snap, backup *Snapshot, paths []string) (*RestoreRes
 // check the copy's hash, then rename over p in one step. A crash leaves
 // either the old file or the new one, never half of one.
 func (s *Store) writeFile(p string, e Entry) error {
-	tmp := filepath.Join(filepath.Dir(p), fmt.Sprintf("%s%d-%d", tempPrefix, os.Getpid(), time.Now().UnixNano()))
+	tmp := filepath.Join(filepath.Dir(p), uniqueName(tempPrefix))
 	if err := clone.Plain(s.objectPath(e.Hash), tmp, 0o600); err != nil {
 		os.Remove(tmp)
 		if os.IsNotExist(err) {

@@ -252,7 +252,7 @@ func RestoreDump(dir string, d Dump, connURL string) error {
 		if err := ensurePostgresDB(ctx, connURL); err != nil {
 			return err
 		}
-		return run(ctx, nil, "pg_restore", "--clean", "--if-exists", "--no-owner", "--dbname="+connURL, d.File)
+		return pgRestore(ctx, connURL, d.File)
 	case "mysql":
 		args, env, err := mysqlArgs(connURL)
 		if err != nil {
@@ -353,4 +353,45 @@ func PruneDumps(dir string, keep int, maxAge time.Duration) (int64, error) {
 		}
 	}
 	return freed, nil
+}
+
+// pgRestore runs pg_restore. A pg_restore newer than the server emits
+// SET commands for settings the server doesn't have (for example
+// transaction_timeout from version 17 against a 16 server); those
+// errors are harmless and ignored. Any other error fails the restore.
+func pgRestore(ctx context.Context, connURL, file string) error {
+	path, err := lookPath("pg_restore")
+	if err != nil {
+		return errors.New("pg_restore is not installed")
+	}
+	c := exec.CommandContext(ctx, path, "--clean", "--if-exists", "--no-owner", "--dbname="+connURL, file)
+	var stderr bytes.Buffer
+	c.Stderr = &stderr
+	if err := c.Run(); err == nil {
+		return nil
+	} else if ctx.Err() != nil {
+		return fmt.Errorf("pg_restore took longer than %s (set OOPS_DB_TIMEOUT)", Timeout)
+	}
+	if onlyHarmlessPgErrors(stderr.String()) {
+		return nil
+	}
+	msg := strings.TrimSpace(stderr.String())
+	if len(msg) > 600 {
+		msg = msg[:600]
+	}
+	return fmt.Errorf("pg_restore failed: %s", msg)
+}
+
+func onlyHarmlessPgErrors(stderr string) bool {
+	n := 0
+	for _, line := range strings.Split(stderr, "\n") {
+		if !strings.Contains(line, "error:") {
+			continue
+		}
+		if !strings.Contains(line, "unrecognized configuration parameter") {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }

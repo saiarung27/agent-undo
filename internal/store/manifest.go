@@ -167,7 +167,7 @@ func decodeManifest(r io.Reader) ([]Entry, error) {
 
 // writeAtomic writes a file via a temp file and rename.
 func writeAtomic(path string, write func(io.Writer) error) error {
-	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".tmp")
+	tmp := filepath.Join(filepath.Dir(path), uniqueName("."+filepath.Base(path)+".tmp-"))
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

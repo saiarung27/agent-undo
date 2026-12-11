@@ -260,3 +260,14 @@ func TestPruneDumps(t *testing.T) {
 		t.Fatalf("%+v", ds)
 	}
 }
+
+func TestOnlyHarmlessPgErrors(t *testing.T) {
+	harmless := "pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter \"transaction_timeout\"\nCommand was: SET transaction_timeout = 0;\npg_restore: warning: errors ignored on restore: 1\n"
+	if !onlyHarmlessPgErrors(harmless) {
+		t.Fatal("version-skew SET errors should be ignored")
+	}
+	real := harmless + "pg_restore: error: could not execute query: ERROR:  relation \"users\" does not exist\n"
+	if onlyHarmlessPgErrors(real) || onlyHarmlessPgErrors("") {
+		t.Fatal("real errors must fail the restore")
+	}
+}

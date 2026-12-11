@@ -133,7 +133,7 @@ func (c *ctx) openStore() (*store.Store, error) {
 			return nil, errors.New("can't tell which folder you're in; use -C DIR")
 		}
 	}
-	abs, _ := filepath.Abs(dir)
+	abs := project.Canonical(dir)
 	// Longest known project that contains this folder.
 	best := ""
 	for _, r := range store.KnownRoots(home) {
@@ -301,6 +301,7 @@ func (c *ctx) relPath(s *store.Store, p string) string {
 		}
 		p = filepath.Join(wd, p)
 	}
+	p = project.Canonical(p)
 	if rel, err := filepath.Rel(s.Root, p); err == nil {
 		return filepath.ToSlash(rel)
 	}

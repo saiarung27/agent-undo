@@ -10,6 +10,7 @@
 package classify
 
 import (
+	"runtime"
 	"strings"
 )
 
@@ -32,6 +33,10 @@ type Parsed struct {
 // Parse splits a bash/zsh/sh, PowerShell or cmd line into simple
 // commands. It understands quotes, backslash escapes, ;, &, &&, ||, |,
 // newlines, and redirections. It errs on the side of Dynamic=true.
+// windowsPaths makes backslashes literal (except before a space, quote
+// or newline), as Windows shells treat them.
+var windowsPaths = runtime.GOOS == "windows"
+
 func Parse(line string) Parsed {
 	var p Parsed
 	var seg Segment
@@ -69,6 +74,11 @@ func Parse(line string) Parsed {
 	for i := 0; i < len(rs); i++ {
 		c := rs[i]
 		switch {
+		case c == '\\' && i+1 < len(rs) && windowsPaths && !strings.ContainsRune(" \t'\"\n", rs[i+1]):
+			// PowerShell and cmd don't escape with backslashes, and
+			// C:\Users\me must stay a path.
+			word.WriteRune(c)
+			inWord = true
 		case c == '\\' && i+1 < len(rs):
 			i++
 			if rs[i] == '\n' {
@@ -87,7 +97,7 @@ func Parse(line string) Parsed {
 		case c == '"':
 			j := i + 1
 			for j < len(rs) && rs[j] != '"' {
-				if rs[j] == '\\' && j+1 < len(rs) {
+				if rs[j] == '\\' && j+1 < len(rs) && (!windowsPaths || rs[j+1] == '"') {
 					j++
 					word.WriteRune(rs[j])
 				} else {

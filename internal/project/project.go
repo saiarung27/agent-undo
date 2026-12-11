@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // Home returns the directory where oops stores snapshots and dumps.
@@ -55,9 +56,7 @@ func Root(dir string) (string, error) {
 		}
 		abs = p
 	}
-	if r, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = r
-	}
+	abs = Canonical(abs)
 	for d := abs; ; {
 		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
 			return d, nil
@@ -91,12 +90,19 @@ func TooBroad(root string) bool {
 
 // ID is a stable short id for a project root path.
 func ID(root string) string {
-	s := sha256.Sum256([]byte(filepath.Clean(root)))
+	key := filepath.Clean(root)
+	if caseInsensitive {
+		key = strings.ToLower(key)
+	}
+	s := sha256.Sum256([]byte(key))
 	return filepath.Base(root) + "-" + hex.EncodeToString(s[:])[:10]
 }
 
 // Inside reports whether p is root or inside root.
 func Inside(root, p string) bool {
+	if caseInsensitive {
+		root, p = strings.ToLower(root), strings.ToLower(p)
+	}
 	rel, err := filepath.Rel(root, p)
 	if err != nil {
 		return false
@@ -106,4 +112,39 @@ func Inside(root, p string) bool {
 
 func startsWithDotDot(rel string) bool {
 	return len(rel) >= 3 && rel[:2] == ".." && os.IsPathSeparator(rel[2])
+}
+
+// caseInsensitive is true where file names usually ignore case (APFS and
+// NTFS defaults), so C:\Code and c:\code are the same project.
+var caseInsensitive = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
+
+// Canonical makes p absolute and resolves symlinks in the longest part of
+// it that exists, keeping the rest as written. On macOS this turns
+// /var/folders/... into /private/var/folders/...; on Windows it expands
+// short names like RUNNER~1. Paths of deleted folders still canonicalize
+// the same way as when they existed (unless a symlink in them was deleted).
+func Canonical(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	rest := ""
+	for d := abs; ; {
+		if r, err := filepath.EvalSymlinks(d); err == nil {
+			if rest == "" {
+				return r
+			}
+			return filepath.Join(r, rest)
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return abs
+		}
+		if rest == "" {
+			rest = filepath.Base(d)
+		} else {
+			rest = filepath.Join(filepath.Base(d), rest)
+		}
+		d = parent
+	}
 }
