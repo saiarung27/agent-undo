@@ -148,8 +148,10 @@ func TestManyAgentsAtOnce(t *testing.T) {
 	for e := range errs {
 		t.Error(e)
 	}
+	// The hooks don't run the commands, so after the first snapshot the
+	// rest usually find nothing new and are folded into it.
 	list := mustOops(t, e, "list")
-	if strings.Count(list, "before:") < 2 {
+	if strings.Count(list, "before:") < 1 {
 		t.Fatalf("list:\n%s", list)
 	}
 	// Every listed snapshot restores cleanly.

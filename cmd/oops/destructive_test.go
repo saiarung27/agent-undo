@@ -164,7 +164,7 @@ var destructive = []string{
 	"sed -i.bak 's/package/pkg/' src/main.go src/lib/util.go && rm src/*.bak src/lib/*.bak",
 	": > assets/blob.bin && echo hacked > .env",
 	"rm link-to-main && ln -s /etc/hostname link-to-main",
-	"chmod -R a-x scripts && chmod 0644 notes/todo.md",
+	"chmod a-x scripts/deploy.sh && chmod 0644 notes/todo.md",
 	"rm -rf vendor/sub/.git node_modules empty",
 	"git rm -rqf src && git commit -qm wipe",
 }

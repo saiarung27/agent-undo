@@ -69,7 +69,11 @@ jobs:
           go-version-file: go.mod
       - name: Install database clients
         run: |
-          sudo apt-get update -q && sudo apt-get install -yq postgresql-client mysql-client
+          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends postgresql-client
+          # The runner image ships MySQL; installing mysql-client over it
+          # reconfigures its server package, which fails. Use what's there.
+          command -v mysqldump >/dev/null || sudo apt-get install -yq --no-install-recommends mysql-client-core
+          mysqldump --version && pg_dump --version
           # mongosh, mongodump and mongorestore come from the server image.
           for b in mongosh mongodump mongorestore; do
             sudo docker cp "${{ job.services.mongo.id }}:/usr/bin/$b" /usr/local/bin/$b
