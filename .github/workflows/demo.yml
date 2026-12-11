@@ -1,0 +1,82 @@
+name: Live demo
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    name: Demo on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build oops
+        run: |
+          go build -o "$RUNNER_TEMP/bin/oops" ./cmd/oops
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: An agent wipes a project and drops a table, oops brings it back
+        run: PAUSE=0 bash demo/demo.sh 2>&1 | tee "$RUNNER_TEMP/demo.txt"
+
+      - name: Check that every file and row came back exactly
+        shell: bash
+        run: |
+          set -euo pipefail
+          export OOPS_HOME="$RUNNER_TEMP/check-data"
+          app="$RUNNER_TEMP/check/app"
+          mkdir -p "$app/src/lib" && cd "$app"
+          head -c 200000 /dev/urandom > src/lib/blob.bin
+          printf 'def charge(card, amount):\n    return gateway.pay(card, amount)\n' > src/billing.py
+          printf 'API_KEY=sk-test-123\n' > .env
+          chmod 755 src/billing.py
+          ln -s billing.py src/link.py
+          sqlite3 app.db "create table users(name text); insert into users values ('ada'), ('grace')"
+          find . -type f -exec shasum -a 256 {} + | sort > "$RUNNER_TEMP/before.sha"
+          cmd='rm -rf src .env && sqlite3 app.db "DROP TABLE users"'
+          printf '{"cwd":"%s","tool_input":{"command":"%s"}}' "$PWD" "${cmd//\"/\\\"}" | oops hook claude
+          eval "$cmd"
+          test ! -e src && test ! -e .env
+          oops
+          find . -type f -exec shasum -a 256 {} + | sort > "$RUNNER_TEMP/after.sha"
+          diff "$RUNNER_TEMP/before.sha" "$RUNNER_TEMP/after.sha"
+          test "$(readlink src/link.py)" = billing.py
+          test -x src/billing.py
+          test "$(sqlite3 app.db 'select group_concat(name) from users')" = "ada,grace"
+          echo "Every file, mode, link and database row is back."
+
+      - name: Write the demo to the run summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Live demo on ${{ matrix.os }}"
+            echo
+            echo '```console'
+            sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/demo.txt" 2>/dev/null || echo "(no output)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record the demo GIF
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get install -y -q fonts-dejavu-core sqlite3 >/dev/null
+          python3 -m pip install --quiet pyte pillow
+          python3 demo/gif.py "$RUNNER_TEMP/demo.gif"
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: demo-gif
+          path: ${{ runner.temp }}/demo.gif

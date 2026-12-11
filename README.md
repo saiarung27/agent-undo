@@ -1,8 +1,10 @@
 # oopsguard: undo for AI coding agents
 
-[![CI](https://github.com/saiarung27/oopsguard/actions/workflows/ci.yml/badge.svg)](https://github.com/saiarung27/oopsguard/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/saiarung27/agent-undo/actions/workflows/ci.yml/badge.svg)](https://github.com/saiarung27/agent-undo/actions/workflows/ci.yml) [![Live demo](https://github.com/saiarung27/agent-undo/actions/workflows/demo.yml/badge.svg)](https://github.com/saiarung27/agent-undo/actions/workflows/demo.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Your coding agent just ran `rm -rf`, `git clean -fdx`, or `prisma migrate reset` on the wrong thing. Type `oops` and your files (and your database) come back.
+
+![An agent deletes the source folder and .env and drops a database table; one oops brings all of it back](demo/demo.gif)
 
 ```console
 $ oops
@@ -43,12 +45,14 @@ oopsguard is a safety net for that gap. It doesn't try to guess which commands a
 
 ## Demo
 
-[`demo/demo.sh`](demo/demo.sh) runs this in about 20 seconds, in a throwaway folder:
+Every command in the GIF above runs for real. [`demo/demo.sh`](demo/demo.sh) does the same thing in a throwaway folder, in about 20 seconds:
 
 1. Creates a small project with a SQLite database.
-2. Sends oops the same JSON Claude Code sends before `rm -rf src && sqlite3 app.db "DROP TABLE users"`.
+2. Sends oops the same JSON Claude Code sends before `rm -rf src .env && sqlite3 app.db "DROP TABLE users"`.
 3. Runs the command for real.
 4. Runs `oops` and `oops db restore 1`, then shows everything is back.
+
+The [Live demo workflow](https://github.com/saiarung27/agent-undo/actions/workflows/demo.yml) runs it on Linux and macOS for every push, checks that every file and row came back byte for byte, and records a fresh GIF you can download from the run. [`demo/gif.py`](demo/gif.py) makes the GIF.
 
 ## Commands
 
