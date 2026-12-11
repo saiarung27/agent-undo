@@ -105,7 +105,7 @@ func randomRun(t *testing.T, seed int64) {
 		switch r.Intn(9) {
 		case 0, 1, 2: // write a file, making parents
 			os.MkdirAll(filepath.Dir(p), 0o755)
-			if fi, err := os.Lstat(p); err == nil && fi.IsDir() {
+			if fi, err := os.Stat(p); err == nil && fi.IsDir() { // Stat: Chmod follows symlinks
 				os.RemoveAll(p)
 			}
 			os.WriteFile(p, content(), 0o644)
@@ -126,7 +126,12 @@ func randomRun(t *testing.T, seed int64) {
 			}
 		case 7:
 			if runtime.GOOS != "windows" {
-				os.Chmod(p, []fs.FileMode{0o644, 0o755, 0o600, 0o444}[r.Intn(4)])
+				modes := []fs.FileMode{0o644, 0o755, 0o600, 0o444}
+				if fi, err := os.Stat(p); err == nil && fi.IsDir() { // Stat: Chmod follows symlinks
+					// A folder its owner can't enter can't be snapshotted or checked by anyone but root.
+					modes = []fs.FileMode{0o755, 0o700, 0o750, 0o711}
+				}
+				os.Chmod(p, modes[r.Intn(len(modes))])
 			}
 		case 8: // rename over something else
 			q := rpath()
