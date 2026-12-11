@@ -71,6 +71,9 @@ func Resolve(cmd, cwd, root, hint string, env []string) (*Target, error) {
 	if t := fromSqlite(words, cwd); t != nil {
 		return t, nil
 	}
+	if t := fromMongo(words); t != nil && (hint == "" || hint == "mongo") {
+		return t, nil
+	}
 	// 3. Environment and .env files.
 	for _, k := range []string{"DATABASE_URL", "POSTGRES_URL", "POSTGRES_PRISMA_URL", "POSTGRES_URL_NON_POOLING", "DIRECT_URL", "DB_URL", "MYSQL_URL", "SQLALCHEMY_DATABASE_URI", "MONGODB_URI", "MONGO_URL"} {
 		if v := envs[k]; v != "" {
@@ -255,6 +258,55 @@ func fromPsql(ws []string, envs map[string]string) *Target {
 	return t
 }
 
+var mysqlDBInSQL = regexp.MustCompile("(?i)\\b(?:drop\\s+(?:database|schema)\\s+(?:if\\s+exists\\s+)?|use\\s+)`?([A-Za-z0-9_$]+)`?")
+
+// fromMongo reads mongosh/mongo flags: [db | host:port/db] --host --port
+// -u -p --authenticationDatabase. A URL in the command is handled earlier.
+func fromMongo(ws []string) *Target {
+	args := segmentAfter(ws, "mongosh", "mongo")
+	if args == nil {
+		return nil
+	}
+	withValue := map[string]bool{"--host": true, "--port": true, "-u": true, "--username": true, "-p": true, "--password": true,
+		"--authenticationDatabase": true, "--eval": true, "-f": true, "--file": true, "--authenticationMechanism": true, "--tlsCAFile": true}
+	host, port, db := flagValue(args, "", "--host"), flagValue(args, "", "--port"), "test"
+	for _, p := range positional(args, withValue) {
+		if strings.HasSuffix(p, ".js") || p == "|" {
+			continue
+		}
+		if i := strings.LastIndex(p, "/"); i >= 0 { // host[:port]/db
+			hp := p[:i]
+			db = p[i+1:]
+			if h, pt, ok := strings.Cut(hp, ":"); ok {
+				host, port = h, pt
+			} else if hp != "" {
+				host = hp
+			}
+		} else {
+			db = p
+		}
+		break
+	}
+	if host == "" {
+		host = "localhost"
+	}
+	u := url.URL{Scheme: "mongodb", Host: host, Path: "/" + db}
+	if port != "" {
+		u.Host = host + ":" + port
+	}
+	if user := flagValue(args, "-u", "--username"); user != "" {
+		if pw := flagValue(args, "-p", "--password"); pw != "" && !strings.HasPrefix(pw, "-") {
+			u.User = url.UserPassword(user, pw)
+		} else {
+			u.User = url.User(user)
+		}
+	}
+	if a := flagValue(args, "", "--authenticationDatabase"); a != "" {
+		u.RawQuery = "authSource=" + url.QueryEscape(a)
+	}
+	return &Target{Engine: "mongo", URL: u.String(), Source: "mongosh arguments"}
+}
+
 func fromMysql(ws []string, envs map[string]string) *Target {
 	args := segmentAfter(ws, "mysql", "mariadb", "mysqladmin")
 	if args == nil {
@@ -271,6 +323,12 @@ func fromMysql(ws []string, envs map[string]string) *Target {
 	}
 	if db == "" && len(pos) > 0 && pos[0] != "drop" {
 		db = pos[0]
+	}
+	if db == "" {
+		// mysql -e "DROP DATABASE shop" or "USE shop; ..."
+		if m := mysqlDBInSQL.FindStringSubmatch(flagValue(args, "-e", "--execute")); m != nil {
+			db = m[1]
+		}
 	}
 	pass := envs["MYSQL_PWD"]
 	for _, a := range args {

@@ -38,10 +38,11 @@ func TestMain(m *testing.M) {
 }
 
 type env struct {
-	t    *testing.T
-	home string // fake user home
-	data string // OOPS_HOME
-	proj string
+	t     *testing.T
+	home  string // fake user home
+	data  string // OOPS_HOME
+	proj  string
+	extra []string // more environment for the oops process
 }
 
 func newEnv(t *testing.T) *env {
@@ -74,7 +75,8 @@ func (e *env) environ() []string {
 		}
 		out = append(out, kv)
 	}
-	return append(out, "HOME="+e.home, "USERPROFILE="+e.home, "OOPS_HOME="+e.data, "NO_COLOR=1")
+	out = append(out, "HOME="+e.home, "USERPROFILE="+e.home, "OOPS_HOME="+e.data, "NO_COLOR=1")
+	return append(out, e.extra...)
 }
 
 // oops runs the binary in dir with stdin and returns stdout, stderr.

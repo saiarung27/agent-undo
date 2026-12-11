@@ -76,8 +76,14 @@ func TakeDump(dir string, t *Target, cmd, reason string) (*Dump, error) {
 			return nil, e
 		}
 		db := strings.TrimPrefix(mustURL(t.URL).Path, "/")
-		args = append(args, "--single-transaction", "--routines", "--triggers", "--events", "--result-file="+d.File, "--databases", db)
-		err = run(ctx, env, "mysqldump", args...)
+		args = append(args, "--single-transaction", "--routines", "--triggers", "--events", "--result-file="+d.File)
+		tool := firstInstalled("mysqldump", "mariadb-dump")
+		if knowsColumnStatistics(tool) {
+			// MySQL 8's mysqldump reads a table MariaDB doesn't have.
+			args = append(args, "--column-statistics=0")
+		}
+		args = append(args, "--databases", db)
+		err = run(ctx, env, tool, args...)
 	case "sqlite":
 		d.File = filepath.Join(dir, d.ID+".sqlite")
 		err = sqliteBackup(ctx, t.Path, d.File)
@@ -108,6 +114,28 @@ func TakeDump(dir string, t *Target, cmd, reason string) (*Dump, error) {
 	return d, nil
 }
 
+// firstInstalled returns the first of names on PATH, or the first name
+// (so the error message names the usual tool) when none is.
+func firstInstalled(names ...string) string {
+	for _, n := range names {
+		if _, err := lookPath(n); err == nil {
+			return n
+		}
+	}
+	return names[0]
+}
+
+// knowsColumnStatistics reports whether this mysqldump has the MySQL 8
+// --column-statistics option (MariaDB's doesn't, and rejects it).
+func knowsColumnStatistics(tool string) bool {
+	path, err := lookPath(tool)
+	if err != nil {
+		return false
+	}
+	out, _ := exec.Command(path, "--help").Output()
+	return bytes.Contains(out, []byte("column-statistics"))
+}
+
 func mustURL(s string) *url.URL {
 	u, err := url.Parse(s)
 	if err != nil {
@@ -126,10 +154,9 @@ func mysqlArgs(raw string) ([]string, []string, error) {
 	}
 	var args, env []string
 	if h := u.Hostname(); h != "" {
+		// Passed through as written: like the mysql client itself,
+		// "localhost" means the local socket and 127.0.0.1 means TCP.
 		args = append(args, "--host="+h)
-		if h == "localhost" {
-			args[len(args)-1] = "--host=127.0.0.1"
-		}
 	}
 	if p := u.Port(); p != "" {
 		args = append(args, "--port="+p)
@@ -258,7 +285,7 @@ func RestoreDump(dir string, d Dump, connURL string) error {
 		if err != nil {
 			return err
 		}
-		path, err := lookPath("mysql")
+		path, err := lookPath(firstInstalled("mysql", "mariadb"))
 		if err != nil {
 			return errors.New("mysql client is not installed")
 		}

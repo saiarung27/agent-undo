@@ -271,3 +271,27 @@ func TestOnlyHarmlessPgErrors(t *testing.T) {
 		t.Fatal("real errors must fail the restore")
 	}
 }
+
+func TestResolveClientFlags(t *testing.T) {
+	cases := map[string]string{
+		`mysql -uroot -psecret -h127.0.0.1 -P3307 -e "DROP DATABASE shop"`:                                "mysql://root:secret@127.0.0.1:3307/shop",
+		"mysql -u root -e \"DROP SCHEMA IF EXISTS `shop`\"":                                               "mysql://root@localhost/shop",
+		`mysql -u root -e "USE shop; DELETE FROM orders"`:                                                 "mysql://root@localhost/shop",
+		`mongosh shop --eval "db.dropDatabase()"`:                                                         "mongodb://localhost/shop",
+		`mongosh --port 27018 shop --eval "db.users.drop()"`:                                              "mongodb://localhost:27018/shop",
+		`mongosh 10.0.0.5:27019/shop --eval "db.dropDatabase()"`:                                          "mongodb://10.0.0.5:27019/shop",
+		`mongosh --host db -u admin -p pw --authenticationDatabase admin shop --eval "db.dropDatabase()"`: "mongodb://admin:pw@db/shop?authSource=admin",
+		`mongosh --eval "db.dropDatabase()"`:                                                              "mongodb://localhost/test",
+	}
+	for cmd, want := range cases {
+		r := Detect(cmd)
+		if r == nil {
+			t.Errorf("Detect(%q) = nil", cmd)
+			continue
+		}
+		tg, err := Resolve(cmd, t.TempDir(), t.TempDir(), r.Engine, nil)
+		if err != nil || tg.URL != want {
+			t.Errorf("Resolve(%q) = %+v, %v; want %s", cmd, tg, err, want)
+		}
+	}
+}

@@ -32,8 +32,8 @@ jobs:
           go build -o "$RUNNER_TEMP/oops" ./cmd/oops
           PAUSE=0 NO_COLOR=1 OOPS_BIN="$RUNNER_TEMP/oops" ./demo/demo.sh
 
-  postgres:
-    name: postgres round trip
+  databases:
+    name: real databases (Postgres, MySQL, MariaDB, MongoDB)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -42,18 +42,49 @@ jobs:
           POSTGRES_PASSWORD: oops
         ports: ["5432:5432"]
         options: >-
-          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: oops
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -poops" --health-interval 2s --health-timeout 5s --health-retries 60
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: oops
+        ports: ["3307:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 2s --health-timeout 5s --health-retries 60
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping: 1})'" --health-interval 2s --health-timeout 5s --health-retries 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Install pg_dump
-        run: sudo apt-get update -q && sudo apt-get install -yq postgresql-client
-      - name: Test
+      - name: Install database clients
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq postgresql-client mysql-client
+          # mongosh, mongodump and mongorestore come from the server image.
+          for b in mongosh mongodump mongorestore; do
+            sudo docker cp "${{ job.services.mongo.id }}:/usr/bin/$b" /usr/local/bin/$b
+          done
+          mongosh --nodb --quiet --eval 'disableTelemetry()' || true
+      - name: Test against the real servers
         env:
           OOPS_PG_TEST_URL: postgres://postgres:oops@127.0.0.1:5432/postgres
-        run: go test -count=1 -run Postgres -v ./internal/dbguard/
+          OOPS_MYSQL_TEST_URL: mysql://root:oops@127.0.0.1:3306/
+          OOPS_MARIADB_TEST_URL: mysql://root:oops@127.0.0.1:3307/
+          OOPS_MONGO_TEST_URL: mongodb://127.0.0.1:27017/
+        run: |
+          go test -count=1 -v -run 'RoundTrip|Live' ./internal/dbguard/ ./cmd/oops/ 2>&1 | tee "$RUNNER_TEMP/db.txt"
+          # A skipped test here means a server or client was missing: fail.
+          if grep -- '--- SKIP' "$RUNNER_TEMP/db.txt"; then exit 1; fi
 
   lint:
     runs-on: ubuntu-latest
