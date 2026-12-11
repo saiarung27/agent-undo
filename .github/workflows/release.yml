@@ -1,11 +1,20 @@
 name: Release
 
-# Push a tag like v0.1.0 to test, build binaries for every platform, sign the
-# checksums with Sigstore (keyless, tied to this workflow), record build
-# provenance, and attach everything to a draft GitHub release.
+# Run this from the Actions tab (Release > Run workflow, with the version from
+# CHANGELOG.md), or push a tag like v0.1.0. It tests, tags, builds binaries for
+# every platform, signs the checksums with Sigstore (keyless, tied to this
+# workflow), records build provenance, and publishes the GitHub release.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, without the v (it must have a section in CHANGELOG.md)"
+        required: true
+        default: "0.1.0"
+
+concurrency: release
 
 permissions:
   contents: write
@@ -23,10 +32,25 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
+      - name: Pick the version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then v="$INPUT_VERSION"; else v="${GITHUB_REF_NAME#v}"; fi
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Not a version: $v"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - name: Tag the release
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then echo "v$VERSION already exists"; exit 1; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "oopsguard $VERSION"
+          git push origin "v$VERSION"
       - uses: sigstore/cosign-installer@v3
       - name: Release notes from CHANGELOG.md
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          v="$VERSION"
           awk -v v="$v" '$0 ~ "^## "v"( |$)" {on=1; next} /^## / && on {exit} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           test -s "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no section for $v"; exit 1; }
           cat "$RUNNER_TEMP/notes.md"
