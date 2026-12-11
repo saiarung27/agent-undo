@@ -31,6 +31,7 @@ import (
 
 	"github.com/saiarung27/oopsguard/internal/clone"
 	"github.com/saiarung27/oopsguard/internal/project"
+	"github.com/saiarung27/oopsguard/internal/redact"
 )
 
 // Snapshot kinds.
@@ -579,6 +580,7 @@ func (s *Store) Take(o SnapOptions) (*SnapResult, error) {
 	if o.Kind == "" {
 		o.Kind = KindAuto
 	}
+	o.Command = redact.Command(o.Command) // never save a password the agent typed
 	ms, err := s.List()
 	if err != nil {
 		return nil, err
@@ -681,9 +683,10 @@ func SameContent(a, b []Entry) bool {
 	return true
 }
 
+// sameEntry compares what a restore would bring back, folder modes
+// included: a chmod on a folder alone is still a change worth keeping.
 func sameEntry(x, y Entry) bool {
-	return x.Path == y.Path && x.Type == y.Type && x.Hash == y.Hash && x.Link == y.Link &&
-		(x.Type == "d" || x.Mode == y.Mode)
+	return x.Path == y.Path && x.Type == y.Type && x.Hash == y.Hash && x.Link == y.Link && x.Mode == y.Mode
 }
 
 // --- diffs ---------------------------------------------------------------

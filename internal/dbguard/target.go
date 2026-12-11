@@ -31,7 +31,21 @@ func (t Target) Name() string {
 // MaskURL removes the password from a connection URL.
 func MaskURL(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil || u.User == nil {
+	if err != nil {
+		// Unparseable, often because the password has a raw % or #.
+		// Mask everything between user: and the last @ anyway.
+		return maskUserinfo(raw)
+	}
+	if u.User == nil {
+		// Parsed, but a raw # or ? in the user name hid the userinfo.
+		if i := strings.Index(raw, "://"); i >= 0 {
+			rest := raw[i+3:]
+			if at := strings.Index(rest, "@"); at >= 0 && !strings.Contains(rest[:at], "/") {
+				if colon := strings.Index(rest[:at], ":"); colon >= 0 {
+					return raw[:i+3] + rest[:colon+1] + "xxxxx" + rest[at:]
+				}
+			}
+		}
 		return raw
 	}
 	if _, ok := u.User.Password(); ok {
@@ -45,6 +59,25 @@ func MaskURL(raw string) string {
 	}
 	u.RawQuery = q.Encode()
 	return u.String()
+}
+
+// maskUserinfo hides the password in scheme://user:password@host...
+// without parsing the URL, for URLs url.Parse rejects.
+func maskUserinfo(raw string) string {
+	i := strings.Index(raw, "://")
+	if i < 0 {
+		return raw
+	}
+	rest := raw[i+3:]
+	at := strings.LastIndex(rest, "@")
+	if at < 0 {
+		return raw
+	}
+	colon := strings.Index(rest[:at], ":")
+	if colon < 0 {
+		return raw
+	}
+	return raw[:i+3] + rest[:colon+1] + "xxxxx" + rest[at:]
 }
 
 var urlRe = regexp.MustCompile(`(?i)\b(postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?)://[^\s'"]+`)

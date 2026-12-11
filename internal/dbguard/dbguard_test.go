@@ -295,3 +295,11 @@ func TestResolveClientFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestMaskURLUnparseable(t *testing.T) {
+	for _, raw := range []string{"postgres://u:pa%ss@h/db", "mysql://root:a#b@127.0.0.1:3306/x", "postgres://u:p@ss@h/db"} {
+		if m := MaskURL(raw); strings.Contains(m, "ss@") && strings.Contains(m, "pa%") || strings.Contains(m, "a#b") || strings.Contains(m, "p@ss") {
+			t.Errorf("MaskURL(%q) = %q", raw, m)
+		}
+	}
+}

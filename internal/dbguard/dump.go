@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/saiarung27/oopsguard/internal/redact"
 )
 
 // Dump records one database backup.
@@ -59,7 +61,7 @@ func TakeDump(dir string, t *Target, cmd, reason string) (*Dump, error) {
 		Engine:  t.Engine,
 		Target:  t.Name(),
 		Path:    t.Path,
-		Command: cmd,
+		Command: redact.Command(cmd),
 		Reason:  reason,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), Timeout)

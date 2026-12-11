@@ -93,7 +93,8 @@ func decodeManifest(r io.Reader) ([]Entry, error) {
 	if err != nil || n > 1<<26 {
 		return nil, ErrCorrupt
 	}
-	es := make([]Entry, 0, n)
+	// n comes from the file: don't let a damaged count allocate gigabytes.
+	es := make([]Entry, 0, min(n, 1<<16))
 	var prev []byte
 	readN := func(k uint64) ([]byte, error) {
 		if k > 1<<20 {

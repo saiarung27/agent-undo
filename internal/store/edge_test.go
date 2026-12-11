@@ -373,3 +373,33 @@ func TestBigGitPackIsSavedAndMissingFilesAreReported(t *testing.T) {
 		t.Fatalf("problems = %v", res.Problems)
 	}
 }
+
+// Snapshots record the agent's command; a password in it must not be saved.
+func TestCommandPasswordsAreNotSaved(t *testing.T) {
+	s, root := setup(t)
+	write(t, root, "x.txt", "1")
+	take(t, s, `PGPASSWORD=Hunter22pw psql "postgres://u:UrlPw77@h/db" -c "drop table t"`)
+	write(t, root, "x.txt", "2")
+	take(t, s, `mysql -u root -pMyPw55 -e "drop database x"`)
+	ms, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for _, m := range ms {
+		snap, err := s.Load(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(append(all, m.Command, snap.Command), append(m.Commands, snap.Commands...)...)
+	}
+	joined := strings.Join(all, "\n")
+	if !strings.Contains(joined, "drop table t") {
+		t.Fatalf("command not recorded: %q", joined)
+	}
+	for _, pw := range []string{"Hunter22pw", "UrlPw77", "MyPw55"} {
+		if strings.Contains(joined, pw) {
+			t.Errorf("saved commands contain %s: %q", pw, joined)
+		}
+	}
+}
