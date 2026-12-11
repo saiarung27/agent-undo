@@ -48,6 +48,10 @@ func realRepo(t *testing.T, e *env) {
 	os.RemoveAll(e.proj)
 	os.MkdirAll(e.proj, 0o755)
 	run(t, e.proj, "git", "init", "-q", "-b", "main")
+	// Newer git (2.47+) starts maintenance in the background after a commit, which can
+	// rewrite .git/index while a test compares the folder before and after.
+	run(t, e.proj, "git", "config", "maintenance.auto", "false")
+	run(t, e.proj, "git", "config", "gc.auto", "0")
 	write("README.md", "# app\n", 0o644)
 	write("src/main.go", "package main\n", 0o644)
 	write("src/lib/util.go", "package lib\n", 0o644)
