@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/saiarung27/oopsguard/internal/cli"
+	"github.com/saiarung27/oops-guard/internal/cli"
 )
 
 func main() {

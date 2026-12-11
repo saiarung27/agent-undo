@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/saiarung27/oopsguard/internal/dbguard"
-	"github.com/saiarung27/oopsguard/internal/hooks"
-	"github.com/saiarung27/oopsguard/internal/project"
-	"github.com/saiarung27/oopsguard/internal/store"
+	"github.com/saiarung27/oops-guard/internal/dbguard"
+	"github.com/saiarung27/oops-guard/internal/hooks"
+	"github.com/saiarung27/oops-guard/internal/project"
+	"github.com/saiarung27/oops-guard/internal/store"
 )
 
 // Version is set at build time.
@@ -48,7 +48,7 @@ Setup:
   oops prune               delete old snapshots (keeps the newest 200 / 14 days)
 
 Options: -C DIR to act on another project folder.
-Docs: https://github.com/saiarung27/oopsguard
+Docs: https://github.com/saiarung27/oops-guard
 `
 
 // Main runs the CLI and returns the process exit code.

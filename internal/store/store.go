@@ -29,9 +29,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/saiarung27/oopsguard/internal/clone"
-	"github.com/saiarung27/oopsguard/internal/project"
-	"github.com/saiarung27/oopsguard/internal/redact"
+	"github.com/saiarung27/oops-guard/internal/clone"
+	"github.com/saiarung27/oops-guard/internal/project"
+	"github.com/saiarung27/oops-guard/internal/redact"
 )
 
 // Snapshot kinds.

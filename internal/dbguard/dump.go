@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/saiarung27/oopsguard/internal/redact"
+	"github.com/saiarung27/oops-guard/internal/redact"
 )
 
 // Dump records one database backup.

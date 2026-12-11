@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/saiarung27/oopsguard/internal/store"
+	"github.com/saiarung27/oops-guard/internal/store"
 )
 
 func TestParseInput(t *testing.T) {

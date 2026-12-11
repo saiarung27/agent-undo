@@ -1,10 +1,10 @@
 #!/bin/sh
 # Installs the latest oopsguard release for this machine.
-#   curl -fsSL https://raw.githubusercontent.com/saiarung27/oopsguard/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/saiarung27/oops-guard/main/install.sh | sh
 # Options (environment): OOPS_VERSION=v0.1.0  OOPS_INSTALL_DIR=/usr/local/bin
 set -eu
 
-REPO="saiarung27/oopsguard"
+REPO="saiarung27/oops-guard"
 BASE="${OOPS_DOWNLOAD_BASE:-https://github.com/$REPO/releases}"
 
 os=$(uname -s | tr '[:upper:]' '[:lower:]')

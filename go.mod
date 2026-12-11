@@ -1,4 +1,4 @@
-module github.com/saiarung27/oopsguard
+module github.com/saiarung27/oops-guard
 
 go 1.24.7
 

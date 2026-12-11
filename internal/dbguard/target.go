@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/saiarung27/oopsguard/internal/classify"
+	"github.com/saiarung27/oops-guard/internal/classify"
 )
 
 // Target is a database oops can dump.

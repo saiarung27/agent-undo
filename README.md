@@ -1,6 +1,6 @@
 # oopsguard: undo for AI coding agents
 
-[![CI](https://github.com/saiarung27/agent-undo/actions/workflows/ci.yml/badge.svg)](https://github.com/saiarung27/agent-undo/actions/workflows/ci.yml) [![Live demo](https://github.com/saiarung27/agent-undo/actions/workflows/demo.yml/badge.svg)](https://github.com/saiarung27/agent-undo/actions/workflows/demo.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/saiarung27/oops-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/saiarung27/oops-guard/actions/workflows/ci.yml) [![Live demo](https://github.com/saiarung27/oops-guard/actions/workflows/demo.yml/badge.svg)](https://github.com/saiarung27/oops-guard/actions/workflows/demo.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Your coding agent just ran `rm -rf`, `git clean -fdx`, or `prisma migrate reset` on the wrong thing. Type `oops` and your files (and your database) come back.
 
@@ -20,27 +20,27 @@ oopsguard hooks into **Claude Code, Codex, Cursor and Gemini CLI**. Before the a
 macOS and Linux:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/saiarung27/oopsguard/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/saiarung27/oops-guard/main/install.sh | sh
 oops install          # adds the hook to every agent it finds
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/saiarung27/oopsguard/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/saiarung27/oops-guard/main/install.ps1 | iex
 oops install
 ```
 
-From source (Go 1.24+): `go install github.com/saiarung27/oopsguard/cmd/oops@latest`
+From source (Go 1.24+): `go install github.com/saiarung27/oops-guard/cmd/oops@latest`
 
 The install scripts download a release binary and check its SHA-256 before installing it. Every release's `checksums.txt` is signed with [Sigstore](https://www.sigstore.dev/) by the release workflow itself, and each file has a GitHub build attestation. To check a download by hand:
 
 ```sh
 cosign verify-blob checksums.txt --signature checksums.txt.sig --certificate checksums.txt.pem \
-  --certificate-identity-regexp '^https://github.com/saiarung27/oopsguard/' \
+  --certificate-identity-regexp '^https://github.com/saiarung27/oops-guard/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum --ignore-missing -c checksums.txt
-gh attestation verify oopsguard_linux_amd64.tar.gz --repo saiarung27/oopsguard
+gh attestation verify oopsguard_linux_amd64.tar.gz --repo saiarung27/oops-guard
 ```
 
 Restart running agent sessions after `oops install`. Codex asks you to trust new hooks once: run `/hooks` in Codex and approve it.
@@ -60,7 +60,7 @@ Every command in the GIF above runs for real. [`demo/demo.sh`](demo/demo.sh) doe
 3. Runs the command for real.
 4. Runs `oops` and `oops db restore 1`, then shows everything is back.
 
-The [Live demo workflow](https://github.com/saiarung27/agent-undo/actions/workflows/demo.yml) runs it on Linux and macOS for every push, checks that every file and row came back byte for byte, and records a fresh GIF you can download from the run. [`demo/gif.py`](demo/gif.py) makes the GIF.
+The [Live demo workflow](https://github.com/saiarung27/oops-guard/actions/workflows/demo.yml) runs it on Linux and macOS for every push, checks that every file and row came back byte for byte, and records a fresh GIF you can download from the run. [`demo/gif.py`](demo/gif.py) makes the GIF.
 
 ## Commands
 

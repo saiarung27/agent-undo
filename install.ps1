@@ -1,8 +1,8 @@
 # Installs the latest oopsguard release on Windows.
-#   irm https://raw.githubusercontent.com/saiarung27/oopsguard/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/saiarung27/oops-guard/main/install.ps1 | iex
 # Options: $env:OOPS_VERSION = "v0.1.0"; $env:OOPS_INSTALL_DIR = "C:\tools"
 $ErrorActionPreference = "Stop"
-$repo = "saiarung27/oopsguard"
+$repo = "saiarung27/oops-guard"
 $base = if ($env:OOPS_DOWNLOAD_BASE) { $env:OOPS_DOWNLOAD_BASE } else { "https://github.com/$repo/releases" }
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "amd64" }
 $url = if ($env:OOPS_VERSION) { "$base/download/$($env:OOPS_VERSION)" } else { "$base/latest/download" }
