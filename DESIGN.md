@@ -59,13 +59,13 @@ $OOPS_HOME/
 
 **Atomic writes.** Every manifest and metadata file is written to a temp file, fsynced and renamed. A crash leaves either the old state or the new one. The metadata file is written last, so a snapshot without metadata is invisible.
 
-**Locking.** One snapshot or restore per project at a time, using an `O_EXCL` lock file. A lock older than 5 minutes is considered left over from a crash and taken over. Waiting is capped at 60 seconds, after which the hook fails open.
+**Locking.** One snapshot or restore per project at a time, using an operating-system lock on the project's `lock` file (`flock` on Unix, `LockFileEx` on Windows). The kernel releases it when the process exits, so an oops run that is killed or crashes can't leave the project locked. (An earlier version used an `O_EXCL` lock file, and killing a run left every later hook waiting; `TestKilledHalfway` covers this.) Waiting is capped at 60 seconds, after which the hook fails open.
 
 ## 4. Taking a snapshot
 
 1. Walk the project in parallel (up to 32 workers), skipping ignored folders: built-in defaults for rebuildable folders (`node_modules`, `.venv`, `.next`, `target` when there's a `Cargo.toml`...) plus a `.oopsignore` with gitignore-style patterns and `!` to re-include. `.gitignore` is not used, because it typically lists `.env` and other local files that are exactly what you'd want back. `.git` is included: losing it means losing history.
 2. For each file, reuse the previous snapshot's hash if size, mtime, inode and ctime all match **and** the file's mtime and ctime are at least 2 seconds older than the start of the previous snapshot. The second condition handles the "racy git" problem: a file modified in the same clock tick as the previous scan can have its contents change without its timestamp changing, so it's re-read.
-3. Hash and store the remaining files in parallel. Files that can't be read (permissions, Windows locks) or exceed `OOPS_MAX_FILE_MB` are recorded as **present but not saved**. This matters: if they were simply left out, a restore would think they didn't exist and delete them.
+3. Hash and store the remaining files in parallel. Files that can't be read (permissions, Windows locks), files over `OOPS_MAX_FILE_MB`, and fifos, sockets and devices (never opened, since reading a fifo blocks) are recorded as **present but not saved**, and the hook lists them in its note. If a readable file can't be *written to the store* (disk full, quota, I/O error), the whole snapshot fails instead, so a full disk is never mistaken for an unreadable file. This matters: if they were simply left out, a restore would think they didn't exist and delete them.
 4. If the result is identical to the previous automatic snapshot, don't write a new one; just append the command to the previous snapshot's list. An agent running `npm test` 40 times makes one snapshot, not 40.
 5. Prune if the project has more than `OOPS_KEEP + 20` snapshots.
 
@@ -117,6 +117,7 @@ A restore:
 | oops crashes or is killed during a snapshot | No metadata file is written, so the snapshot doesn't exist. Leftover objects are valid and reused or collected. |
 | Killed during a restore | Rerun `oops`; temp files are cleaned up; `oops redo` still has the pre-restore state. |
 | Two agents in the same project | The lock serializes them. |
+| oops killed mid-snapshot or mid-restore | The OS lock is released; half-written objects are ignored and removed by `oops prune` after an hour; rerunning the restore finishes it. |
 | A file changes while being snapshotted | Its hash is of the bytes actually copied, so the snapshot is internally consistent. It may not match the exact instant the command started. |
 | Corrupt object in the store | Detected by hash on restore; that file is reported and left alone. |
 | Corrupt manifest | That snapshot is reported unreadable and skipped; GC refuses to run. |

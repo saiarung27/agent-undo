@@ -287,3 +287,62 @@ func TestManyFiles(t *testing.T) {
 		t.Fatal("not restored")
 	}
 }
+
+func TestLockWaitsThenTimesOutAndFreesOnClose(t *testing.T) {
+	s, _ := setup(t)
+	old := lockWait
+	lockWait = 200 * time.Millisecond
+	defer func() { lockWait = old }()
+	unlock, err := s.Lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Lock(); err == nil {
+		t.Fatal("second lock should time out while the first is held")
+	}
+	unlock()
+	unlock2, err := s.Lock()
+	if err != nil {
+		t.Fatalf("lock not freed: %v", err)
+	}
+	unlock2()
+}
+
+func TestGCRemovesOldHalfWrittenObjects(t *testing.T) {
+	s, _ := setup(t)
+	tmp := filepath.Join(s.Home, "objects", "tmp")
+	os.MkdirAll(tmp, 0o700)
+	old, fresh := filepath.Join(tmp, "killed"), filepath.Join(tmp, "in-progress")
+	os.WriteFile(old, []byte("partial"), 0o600)
+	os.WriteFile(fresh, []byte("partial"), 0o600)
+	two := time.Now().Add(-2 * time.Hour)
+	os.Chtimes(old, two, two)
+	if _, err := GC(s.Home); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); err == nil {
+		t.Fatal("old half-written object kept")
+	}
+	if _, err := os.Stat(fresh); err != nil {
+		t.Fatal("in-progress object deleted")
+	}
+}
+
+// When the store can't be written (disk full, quota, permissions on the
+// data folder), the snapshot must fail loudly, not quietly leave files out.
+func TestStoreWriteFailureFailsTheSnapshot(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a non-root Unix user to make the store unwritable")
+	}
+	s, root := setup(t)
+	write(t, root, "a.txt", "a")
+	tmp := filepath.Join(s.Home, "objects", "tmp")
+	os.Chmod(tmp, 0o500)
+	defer os.Chmod(tmp, 0o700)
+	if _, err := s.Take(SnapOptions{Command: "x"}); err == nil {
+		t.Fatal("snapshot succeeded without saving a.txt")
+	}
+	if ms, _ := s.List(); len(ms) != 0 {
+		t.Fatalf("a broken snapshot was recorded: %+v", ms)
+	}
+}

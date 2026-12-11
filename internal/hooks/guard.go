@@ -78,11 +78,13 @@ func Guard(in Input, o Options) Decision {
 	// 1. Snapshot the project.
 	if project.TooBroad(root) {
 		d.Notes = append(d.Notes, fmt.Sprintf("oops: not snapshotting %s (it's your whole home folder or the disk root). Open the agent inside a project folder.", root))
-	} else if err := snapshot(o.Home, root, in); err != nil {
+	} else if skipped, err := snapshot(o.Home, root, in); err != nil {
 		if strict {
 			return Decision{Action: "deny", Reason: "oops couldn't take a snapshot, and OOPS_STRICT=1 blocks commands without one: " + err.Error()}
 		}
 		d.Notes = append(d.Notes, "oops: snapshot failed, command allowed without one: "+err.Error())
+	} else if len(skipped) > 0 {
+		d.Notes = append(d.Notes, skippedNote(skipped))
 	}
 
 	// 2. Databases.
@@ -123,18 +125,34 @@ func failOpen(d Decision, o Options, why string) Decision {
 	return d
 }
 
-func snapshot(home, root string, in Input) error {
+func snapshot(home, root string, in Input) ([]string, error) {
 	s, err := store.Open(home, root)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	unlock, err := s.Lock()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer unlock()
-	_, err = s.Take(store.SnapOptions{Kind: store.KindAuto, Command: in.Command, Agent: in.Agent})
-	return err
+	r, err := s.Take(store.SnapOptions{Kind: store.KindAuto, Command: in.Command, Agent: in.Agent})
+	if err != nil {
+		return nil, err
+	}
+	return r.Snapshot.Skipped, nil
+}
+
+// skippedNote says which files the snapshot couldn't include.
+func skippedNote(skipped []string) string {
+	shown := skipped
+	if len(shown) > 3 {
+		shown = shown[:3]
+	}
+	more := ""
+	if len(skipped) > 3 {
+		more = fmt.Sprintf(" and %d more", len(skipped)-3)
+	}
+	return fmt.Sprintf("oops: %d file(s) not in this snapshot, so oops can't bring them back: %s%s", len(skipped), strings.Join(shown, "; "), more)
 }
 
 func guardDB(o Options, in Input, cmd, cwd, root string, risk *dbguard.Risk) *Decision {

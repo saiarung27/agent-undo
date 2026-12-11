@@ -159,27 +159,28 @@ func (s *Store) objectPath(hash string) string {
 
 // --- locking -------------------------------------------------------------
 
-// Lock takes the project's lock so two hooks can't snapshot at once.
+// Lock takes the project's lock so two hooks can't snapshot at once. It's
+// an operating-system lock on the file, not the file's existence, so a
+// crashed or killed run can't leave the project locked.
 func (s *Store) Lock() (func(), error) {
 	p := filepath.Join(s.Dir, "lock")
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil {
-			fmt.Fprintf(f, "%d\n", os.Getpid())
-			f.Close()
-			return func() { os.Remove(p) }, nil
-		}
-		if fi, serr := os.Stat(p); serr == nil && time.Since(fi.ModTime()) > 5*time.Minute {
-			os.Remove(p) // stale lock from a crashed run
-			continue
-		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("timed out waiting for lock %s", p)
-		}
-		time.Sleep(50 * time.Millisecond)
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
 	}
+	deadline := time.Now().Add(lockWait)
+	for !tryLock(f) {
+		if time.Now().After(deadline) {
+			f.Close()
+			return nil, fmt.Errorf("timed out after %s waiting for another oops run on this project (lock %s)", lockWait, p)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return func() { f.Close() }, nil // closing releases the lock
 }
+
+// lockWait is how long to wait for another oops run on the same project.
+var lockWait = 60 * time.Second
 
 // --- reading snapshots ---------------------------------------------------
 
@@ -381,7 +382,10 @@ func (s *Store) scan(prev []Entry, prevStart int64, store bool) ([]Entry, scanSt
 				work = append(work, len(entries))
 			}
 		default:
-			continue // sockets, devices, fifos
+			// Sockets, devices, fifos: never read (a fifo would block),
+			// but recorded so a restore leaves them alone.
+			entries = append(entries, Entry{Path: rel, Type: "x"})
+			continue
 		}
 		entries = append(entries, e)
 	}
@@ -398,6 +402,7 @@ func (s *Store) scan(prev []Entry, prevStart int64, store bool) ([]Entry, scanSt
 		n = 2
 	}
 	failed := map[int]bool{}
+	var storeErr error
 	for w := 0; w < n; w++ {
 		wg.Add(1)
 		go func() {
@@ -418,6 +423,13 @@ func (s *Store) scan(prev []Entry, prevStart int64, store bool) ([]Entry, scanSt
 				if err != nil {
 					if os.IsNotExist(err) {
 						failed[i] = true // deleted while we were scanning
+					} else if store && readable(src) {
+						// The file is fine, so the store is the problem
+						// (disk full, quota, I/O error). Fail the whole
+						// snapshot rather than quietly leaving it out.
+						if storeErr == nil {
+							storeErr = err
+						}
 					} else {
 						// Unreadable (permissions, or locked on Windows): keep
 						// the path so a restore won't delete it.
@@ -444,6 +456,9 @@ func (s *Store) scan(prev []Entry, prevStart int64, store bool) ([]Entry, scanSt
 	}
 	close(jobs)
 	wg.Wait()
+	if storeErr != nil {
+		return nil, st, fmt.Errorf("couldn't save files to %s: %w", s.Home, storeErr)
+	}
 	if len(failed) > 0 {
 		kept := entries[:0]
 		for i, e := range entries {
@@ -455,6 +470,17 @@ func (s *Store) scan(prev []Entry, prevStart int64, store bool) ([]Entry, scanSt
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
 	return entries, st, nil
+}
+
+// readable reports whether the file at p can be opened and read.
+func readable(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	_, err = f.Read(make([]byte, 1))
+	return err == nil || errors.Is(err, io.EOF)
 }
 
 // tempPrefix marks files oops writes inside a project during a restore.
@@ -1117,6 +1143,17 @@ func GC(home string) (freed int64, err error) {
 		}
 	}
 	od := filepath.Join(home, "objects")
+	// Half-written objects from runs that were killed. Recent ones may
+	// belong to a snapshot in progress (in any project), so keep those.
+	tmps, _ := os.ReadDir(filepath.Join(od, "tmp"))
+	for _, f := range tmps {
+		p := filepath.Join(od, "tmp", f.Name())
+		if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > time.Hour {
+			if os.Remove(p) == nil {
+				freed += fi.Size()
+			}
+		}
+	}
 	dirs, _ := os.ReadDir(od)
 	for _, d := range dirs {
 		if !d.IsDir() || len(d.Name()) != 2 {

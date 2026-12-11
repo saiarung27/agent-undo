@@ -11,6 +11,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -102,6 +103,8 @@ func fingerprint(t *testing.T, root string) string {
 		case info.Mode()&os.ModeSymlink != 0:
 			target, _ := os.Readlink(p)
 			line += " -> " + target
+		case info.Mode().IsRegular() && info.Size() > 1<<30:
+			line += fmt.Sprintf(" size %d", info.Size()) // sparse test files
 		case info.Mode().IsRegular():
 			b, _ := os.ReadFile(p)
 			h := sha256.Sum256(b)
