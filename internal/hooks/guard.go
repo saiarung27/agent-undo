@@ -33,6 +33,9 @@ type Decision struct {
 	Notes []string
 }
 
+// DumpKeep is how many database backups to keep per project.
+var DumpKeep = 20
+
 // Options tune Guard; zero values mean "read from the environment".
 type Options struct {
 	Home string
@@ -156,6 +159,7 @@ func guardDB(o Options, in Input, cmd, cwd, root string, risk *dbguard.Risk) *De
 		return block(err.Error())
 	}
 	logEvent(s.Dir, map[string]any{"event": "db_dump", "agent": in.Agent, "command": cmd, "dump": dp.Seq, "target": dp.Target})
+	_, _ = dbguard.PruneDumps(filepath.Join(s.Dir, "db"), DumpKeep, time.Duration(store.KeepDays)*24*time.Hour)
 	return nil
 }
 
@@ -166,7 +170,7 @@ func logEvent(dir string, ev map[string]any) {
 	if err != nil {
 		return
 	}
-	f.Write(append(b, '\n'))
+	_, _ = f.Write(append(b, '\n'))
 	f.Close()
 }
 

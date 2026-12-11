@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -223,7 +224,7 @@ func TestUndoTwiceStepsFurtherBack(t *testing.T) {
 	if read(t, root, "v.txt") != "1" {
 		t.Fatalf("second undo should give 1, got %s", read(t, root, "v.txt"))
 	}
-	if _, err := s.Undo(); err != ErrNothing {
+	if _, err := s.Undo(); !errors.Is(err, ErrNothing) {
 		t.Fatalf("third undo: want ErrNothing, got %v", err)
 	}
 	if read(t, root, "v.txt") != "1" {

@@ -330,3 +330,27 @@ func SameDatabase(masked, live string) bool {
 	return a.Hostname() == b.Hostname() && a.Port() == b.Port() && a.Path == b.Path &&
 		a.User.Username() == b.User.Username()
 }
+
+// PruneDumps deletes backups beyond the newest keep, and those older than
+// maxAge. The newest backup is always kept. It returns the bytes freed.
+func PruneDumps(dir string, keep int, maxAge time.Duration) (int64, error) {
+	ds, err := ListDumps(dir)
+	if err != nil {
+		return 0, err
+	}
+	var freed int64
+	for i, d := range ds {
+		fromEnd := len(ds) - i
+		if fromEnd == 1 {
+			break
+		}
+		if fromEnd > keep || (maxAge > 0 && time.Since(d.Created) > maxAge) {
+			if d.File != "" && filepath.Dir(d.File) == filepath.Clean(dir) {
+				os.Remove(d.File)
+			}
+			os.Remove(filepath.Join(dir, d.ID+".json"))
+			freed += d.Size
+		}
+	}
+	return freed, nil
+}

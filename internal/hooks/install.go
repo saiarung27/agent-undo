@@ -185,7 +185,7 @@ func loadConfig(path string) (*object, []byte, error) {
 	}
 	o, err := parseObject(b)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s isn't valid JSON (%v); not touching it", path, err)
+		return nil, nil, fmt.Errorf("%s isn't valid JSON (%w); not touching it", path, err)
 	}
 	return o, b, nil
 }
@@ -319,7 +319,7 @@ func (o *object) setObject(k string, c *object) {
 func (o *object) array(k string) []json.RawMessage {
 	var a []json.RawMessage
 	if v, ok := o.vals[k]; ok {
-		json.Unmarshal(v, &a)
+		_ = json.Unmarshal(v, &a) // a non-array value is replaced
 	}
 	return a
 }

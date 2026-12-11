@@ -75,7 +75,7 @@ func Render(agent string, d Decision, w io.Writer) int {
 		if act == "" {
 			return 0
 		}
-		enc.Encode(map[string]any{"hookSpecificOutput": map[string]any{
+		_ = enc.Encode(map[string]any{"hookSpecificOutput": map[string]any{
 			"hookEventName":            "PreToolUse",
 			"permissionDecision":       act,
 			"permissionDecisionReason": d.Reason,
@@ -84,13 +84,13 @@ func Render(agent string, d Decision, w io.Writer) int {
 		if act == "" {
 			return 0
 		}
-		enc.Encode(map[string]any{"permission": act, "user_message": d.Reason, "agent_message": d.Reason})
+		_ = enc.Encode(map[string]any{"permission": act, "user_message": d.Reason, "agent_message": d.Reason})
 	case "gemini":
 		if act == "" {
 			fmt.Fprintln(w, "{}")
 			return 0
 		}
-		enc.Encode(map[string]any{"decision": "deny", "reason": d.Reason})
+		_ = enc.Encode(map[string]any{"decision": "deny", "reason": d.Reason})
 	}
 	return 0
 }

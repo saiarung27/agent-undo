@@ -1,0 +1,20 @@
+version: 2
+project_name: oops
+builds:
+  - main: ./cmd/oops
+    binary: oops
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows, freebsd]
+    goarch: [amd64, arm64]
+    ldflags: ["-s -w -X github.com/saiarung27/agent-undo/internal/cli.Version={{.Version}}"]
+archives:
+  - name_template: "oops_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: [README.md, LICENSE]
+checksum:
+  name_template: checksums.txt
+release:
+  draft: true

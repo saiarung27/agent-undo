@@ -269,7 +269,9 @@ func (s *Store) writeManifest(id string, es []Entry) error {
 	}
 	// Keep an uncompressed copy of the newest manifest for fast loading.
 	idx := filepath.Join(s.Dir, "index")
-	os.MkdirAll(idx, 0o700)
+	if err := os.MkdirAll(idx, 0o700); err != nil {
+		return err
+	}
 	if err := writeManifestFile(filepath.Join(idx, id+".bin"), es, false); err != nil {
 		return nil // only a speed-up
 	}
@@ -810,7 +812,7 @@ func (s *Store) restoreFrom(snap, backup *Snapshot, paths []string) (*RestoreRes
 				continue
 			}
 			if fi, err := os.Lstat(p); err == nil && !fi.IsDir() {
-				removeWithRetry(p)
+				_ = removeWithRetry(p)
 			}
 			if err := os.MkdirAll(p, 0o755); err != nil {
 				problem(e.Path, err)
@@ -849,7 +851,7 @@ func (s *Store) restoreFrom(snap, backup *Snapshot, paths []string) (*RestoreRes
 					continue
 				}
 				if e.Type == "l" {
-					removeWithRetry(p)
+					_ = removeWithRetry(p)
 					if err := os.Symlink(e.Link, p); err != nil {
 						problem(e.Path, err)
 					}
@@ -967,14 +969,16 @@ func (s *Store) loadState() state {
 	var st state
 	b, err := os.ReadFile(filepath.Join(s.Dir, "state.json"))
 	if err == nil {
-		json.Unmarshal(b, &st)
+		_ = json.Unmarshal(b, &st) // unreadable state just means "no previous restore"
 	}
 	return st
 }
 
 func (s *Store) saveState(st state) {
 	b, _ := json.Marshal(st)
-	os.WriteFile(filepath.Join(s.Dir, "state.json"), b, 0o600)
+	// Best effort: without it, a second `oops` restores the same
+	// snapshot again instead of stepping further back.
+	_ = os.WriteFile(filepath.Join(s.Dir, "state.json"), b, 0o600)
 }
 
 // ErrNothing means there is no earlier state to go back to.

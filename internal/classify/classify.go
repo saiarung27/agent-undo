@@ -62,7 +62,7 @@ var conditional = map[string]func(args []string) bool{
 	},
 	"npm": func(a []string) bool {
 		return len(a) > 0 && in(a[0], "ls", "list", "view", "info", "outdated", "-v", "--version", "help", "config") &&
-			!(a[0] == "config" && len(a) > 1 && a[1] != "get" && a[1] != "list")
+			(a[0] != "config" || len(a) == 1 || in(a[1], "get", "list"))
 	},
 	"node":    versionOnly,
 	"python":  versionOnly,

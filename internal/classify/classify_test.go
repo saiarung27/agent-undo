@@ -56,8 +56,8 @@ func TestParse(t *testing.T) {
 
 func TestOutside(t *testing.T) {
 	home, _ := os.UserHomeDir()
-	root := t.TempDir() // note: inside the temp folder, which Outside ignores...
-	root = filepath.Join(home, ".oops-test-project")
+	// Not under a temp folder: Outside deliberately ignores those.
+	root := filepath.Join(home, ".oops-test-project")
 	cases := []struct {
 		cmd  string
 		want []string

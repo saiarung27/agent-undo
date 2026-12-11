@@ -12,7 +12,8 @@ import (
 // (cp -p, rsync -t, touch -r).
 func fileID(fi fs.FileInfo) (uint64, int64) {
 	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		return uint64(st.Ino), st.Ctim.Sec*1e9 + st.Ctim.Nsec
+		//nolint:unconvert // the field types differ between architectures
+		return uint64(st.Ino), int64(st.Ctim.Sec)*1e9 + int64(st.Ctim.Nsec)
 	}
 	return 0, 0
 }

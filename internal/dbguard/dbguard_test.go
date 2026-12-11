@@ -1,11 +1,14 @@
 package dbguard
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDetect(t *testing.T) {
@@ -230,4 +233,30 @@ func TestPostgresRoundTrip(t *testing.T) {
 		t.Fatalf("after restore: %q", got)
 	}
 	psql(admin, "DROP DATABASE IF EXISTS oops_test")
+}
+
+func TestPruneDumps(t *testing.T) {
+	dir := t.TempDir()
+	for i := 1; i <= 5; i++ {
+		d := Dump{ID: fmt.Sprintf("d%d", i), Seq: i, Created: time.Now().Add(-time.Duration(6-i) * 24 * time.Hour), File: filepath.Join(dir, fmt.Sprintf("d%d.sql", i)), Size: 10}
+		os.WriteFile(d.File, []byte("x"), 0o600)
+		b, _ := json.Marshal(d)
+		os.WriteFile(filepath.Join(dir, d.ID+".json"), b, 0o600)
+	}
+	// Keep 3, and nothing older than 2.5 days: leaves d4 and d5.
+	if _, err := PruneDumps(dir, 3, 60*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	ds, _ := ListDumps(dir)
+	if len(ds) != 2 || ds[0].Seq != 4 {
+		t.Fatalf("%+v", ds)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "d1.sql")); err == nil {
+		t.Fatal("dump file not deleted")
+	}
+	// The newest is always kept.
+	PruneDumps(dir, 0, time.Nanosecond)
+	if ds, _ := ListDumps(dir); len(ds) != 1 || ds[0].Seq != 5 {
+		t.Fatalf("%+v", ds)
+	}
 }

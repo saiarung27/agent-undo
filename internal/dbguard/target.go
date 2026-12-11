@@ -293,14 +293,15 @@ func fromSqlite(ws []string, cwd string) *Target {
 	if args == nil {
 		return nil
 	}
-	for _, a := range positional(args, map[string]bool{"-cmd": true, "-separator": true, "-newline": true}) {
-		p := a
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(cwd, p)
-		}
-		return &Target{Engine: "sqlite", Path: p, Source: "sqlite3 arguments"}
+	ps := positional(args, map[string]bool{"-cmd": true, "-separator": true, "-newline": true})
+	if len(ps) == 0 {
+		return nil
 	}
-	return nil
+	p := ps[0] // the database file comes first; SQL follows
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(cwd, p)
+	}
+	return &Target{Engine: "sqlite", Path: p, Source: "sqlite3 arguments"}
 }
 
 var prismaDS = regexp.MustCompile(`(?s)datasource\s+\w+\s*\{(.*?)\}`)

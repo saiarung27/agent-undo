@@ -1,0 +1,151 @@
+# oops: undo for AI coding agents
+
+Your coding agent just ran `rm -rf`, `git clean -fdx`, or `prisma migrate reset` on the wrong thing. Type `oops` and your files (and your database) come back.
+
+```console
+$ oops
+✔ Restored the state before: rm -rf src docs (claude), 12s ago (snapshot #41).
+  1,204 brought back, 3 reverted, 0 removed (newer than the snapshot)
+Changed your mind? oops redo
+```
+
+`oops` hooks into **Claude Code, Codex, Cursor and Gemini CLI**. Before the agent runs a shell command, oops takes a snapshot of the project folder. Before a command that can wipe a database, it takes a database backup. It's one Go binary with no daemon and no account, and your files never leave your machine.
+
+## Install
+
+macOS and Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/saiarung27/agent-undo/main/install.sh | sh
+oops install          # adds the hook to every agent it finds
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/saiarung27/agent-undo/main/install.ps1 | iex
+oops install
+```
+
+From source (Go 1.24+): `go install github.com/saiarung27/agent-undo/cmd/oops@latest`
+
+The install scripts download a release binary and check its SHA-256 before installing it.
+
+Restart running agent sessions after `oops install`. Codex asks you to trust new hooks once: run `/hooks` in Codex and approve it.
+
+## Why
+
+Agents run shell commands in your project all day, and you approve most of them without reading closely. Every so often one is wrong: a cleanup that deletes the source folder, a "reset" that drops the dev database, a `git checkout .` that throws away an afternoon of uncommitted work. Git only protects what you committed, and agents usually work on what you haven't committed yet.
+
+oops is a safety net for that gap. It doesn't try to guess which commands are dangerous; it snapshots before every command that could change files, and makes undoing it one word.
+
+## Demo
+
+[`demo/demo.sh`](demo/demo.sh) runs this in about 20 seconds, in a throwaway folder:
+
+1. Creates a small project with a SQLite database.
+2. Sends oops the same JSON Claude Code sends before `rm -rf src && sqlite3 app.db "DROP TABLE users"`.
+3. Runs the command for real.
+4. Runs `oops` and `oops db restore 1`, then shows everything is back.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `oops` | Put files back the way they were before the last change. Run it again to go further back. |
+| `oops redo` | Undo the last `oops`. |
+| `oops list` | Snapshots, newest first, with the command each one came before. |
+| `oops diff [N]` | What changed since snapshot N. |
+| `oops restore N [PATH...]` | Restore snapshot N, or just some files from it. `--dry-run` shows what would change. |
+| `oops snap [note]` | Take a snapshot by hand. |
+| `oops db list` / `oops db restore N` | Database backups. |
+| `oops run -- CMD` | Snapshot, then run CMD. For agents and scripts without hooks. |
+| `oops install` / `oops uninstall` | Add or remove the hook for `claude`, `codex`, `cursor`, `gemini`. |
+| `oops status` / `oops prune` | Disk use and cleanup. |
+
+Every command takes `-C DIR` to act on another folder, including one that was deleted.
+
+## How it works
+
+- **Snapshots live outside the project**, in `~/.local/share/oops` (Linux and macOS) or `%LOCALAPPDATA%\oops` (Windows). Deleting the project, or `rm -rf .git`, can't delete them.
+- **Content-addressed and incremental.** Each file is stored once by its SHA-256. A snapshot is a compact list of paths and hashes. Files whose size, modification time, inode and change time are unchanged aren't read again.
+- **Copy-on-write where the disk supports it.** On APFS (macOS) and btrfs/XFS (Linux) new files are cloned, so a snapshot costs almost no time or space. Elsewhere they're copied.
+- **Read-only commands are skipped.** `ls`, `cat`, `git status`, `grep` and about 80 other commands that can't change files don't trigger a snapshot. Anything oops isn't sure about gets one.
+- **Restores are safe to interrupt and to undo.** oops saves the current state before every restore (that's what `oops redo` uses), writes each file to a temporary name, checks its hash, then renames it into place. A restore that was killed halfway can simply be run again.
+- **Databases.** Before a command that can destroy data (`DROP`, `TRUNCATE`, `DELETE` without `WHERE`, `prisma migrate reset`, `rails db:drop`, `manage.py flush`, `artisan migrate:fresh`, `supabase db reset`, `docker compose down -v` and the reset commands of about 15 other migration tools), oops finds the database from the command, the environment and the project's `.env`, Prisma schema or Rails `database.yml`, and backs it up with `pg_dump`, `mysqldump`, `mongodump` or a SQLite copy. **If it can't make a backup, it stops and asks you** instead of letting the command run.
+- **Outside the project.** If a command deletes or overwrites something outside the project folder (`rm -rf ~/Documents`), oops can't undo that, so it asks you first.
+
+The details, including the threat model and what happens when things fail, are in [DESIGN.md](DESIGN.md).
+
+## Speed
+
+Measured on a copy of [microsoft/vscode](https://github.com/microsoft/vscode): 22,595 files, 532 MB, on ext4 (no copy-on-write), Linux, 4 cores. Times are for the whole hook call, as the agent sees it. Reproduce with [`scripts/bench.sh`](scripts/bench.sh).
+
+| What | Time |
+|---|---|
+| First snapshot of the repo | 1.0 s |
+| Snapshot when nothing changed | 85 ms |
+| Snapshot after one file changed | 112 ms |
+| Read-only command (`git status`) | 3 ms |
+| `oops` after `rm -rf src` (15,043 files restored) | 0.8 s |
+
+The first snapshot copies everything once (on ext4 the store was 517 MB for this repo; on APFS or btrfs it's close to zero because files are cloned). After that, a snapshot only reads files that changed. What made the difference, measured on this repo:
+
+- **Skipping read-only commands** removes the snapshot entirely for most agent commands.
+- **A stat cache** (size, mtime, inode, ctime) means unchanged files aren't read. Files changed within 2 seconds of the previous snapshot are always re-read, because their timestamps can't be trusted yet.
+- **A binary index** of the newest snapshot loads in about 10 ms instead of 80 ms for compressed JSON.
+- **Parallel directory walking, hashing and restoring.** The restore above took 4.6 s before it was parallel.
+
+What we tried and didn't ship: path-scoped snapshots based on parsing the command (easy to get wrong when commands call scripts), hard links instead of copies (an in-place edit would change the snapshot too), reusing `.gitignore` (it usually lists `.env`, which is exactly what you'd want back) and a background file watcher (can miss events, and a daemon is one more thing to break).
+
+## Platforms
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Snapshots and restore | ✔ | ✔ | ✔ |
+| Copy-on-write | btrfs, XFS, bcachefs | APFS | not yet: plain copies |
+| Hooks run from | bash, zsh, sh | bash, zsh | Git Bash, PowerShell, cmd |
+| Case-insensitive file names | n/a | ✔ | ✔ |
+| Files locked by another program | n/a | n/a | retried, then reported |
+| Symlinks | ✔ | ✔ | needs Developer Mode, like Git |
+| Permissions | full mode bits | full mode bits | read-only flag only |
+
+Windows is the least tested platform: CI runs the full test suite there, but I haven't used it on a real Windows machine with each agent yet. Windows snapshots don't use ReFS/Dev Drive block cloning yet, so they use more disk space.
+
+## What oops doesn't do
+
+Honest limits, so you know when not to rely on it:
+
+- **Ignored folders aren't snapshotted:** `node_modules`, `.venv`, `.next`, `target` (Rust) and other folders that a package manager can rebuild. Add `!node_modules/` to a `.oopsignore` file to include one. Files over 256 MB are skipped too (`OOPS_MAX_FILE_MB`).
+- **Only the project folder.** The project is the nearest folder with `.git` (or the agent's working folder). Changes elsewhere aren't saved; oops asks before deletions it can see outside the project, but it can't see what a script does internally.
+- **No network side effects.** A `git push --force`, a deploy, an API call or an email can't be undone by restoring files.
+- **Remote and production databases need the dump tool installed** (`pg_dump`, `mysqldump`, `mongodump`) and the credentials in your environment or `.env`. Backups don't keep passwords, so `oops db restore` needs them again. If oops can't back up a database, it asks before the command runs; it can't back up a database it can't find, such as one reached only from inside a script.
+- **Snapshots are taken before each command, not during it.** If a long command half-finishes and the agent keeps working, `oops` goes back one command at a time.
+- **"Ask" isn't supported by Codex and Cursor hooks.** There, oops blocks the risky command and tells the agent to ask you; you run it yourself or set `OOPS_OUTSIDE=allow` / `OOPS_DB=off`.
+- **oops fails open.** If oops itself breaks (disk full, permission problem), the command still runs and the agent sees a note. Set `OOPS_STRICT=1` to block commands when a snapshot fails.
+- **It's a safety net, not a backup.** Snapshots are on the same disk as your project, and old ones are deleted (newest 200 kept, nothing older than 14 days).
+
+## Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OOPS_HOME` | see above | Where snapshots and backups are kept |
+| `OOPS_KEEP`, `OOPS_KEEP_DAYS` | 200, 14 | How many snapshots to keep per project |
+| `OOPS_MAX_FILE_MB`, `OOPS_MAX_FILES` | 256, 300000 | Size limits |
+| `OOPS_DB` | on | `off` turns off database backups |
+| `OOPS_DB_TIMEOUT` | 90 | Seconds to wait for a database dump |
+| `OOPS_OUTSIDE` | ask | `allow` or `deny` for deletions outside the project |
+| `OOPS_STRICT` | off | `1` blocks commands when a snapshot fails |
+| `OOPS_DISABLE` | off | `1` turns oops off |
+
+## Similar projects
+
+Other people have had the same idea, including [oops-agent](https://github.com/theturuk/oops-agent), [peaktwilight/agent-undo](https://github.com/peaktwilight/agent-undo) and [unwreck](https://github.com/ayushdoesdev/unwreck). oops focuses on database backups, the four main agents, Windows support and restore safety.
+
+## Contributing
+
+`go test ./...` runs everything. `go test -race ./...` and `golangci-lint run` are what CI runs. Set `OOPS_PG_TEST_URL` to also run the Postgres round-trip test, and `OOPS_BENCH_DIR` to time a real repository.
+
+## License
+
+MIT

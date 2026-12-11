@@ -577,7 +577,7 @@ func (c *ctx) runCmd(args []string) int {
 func (c *ctx) confirm(prompt string) bool {
 	fmt.Fprint(c.err, prompt)
 	var ans string
-	fmt.Fscanln(c.in, &ans)
+	_, _ = fmt.Fscanln(c.in, &ans)
 	return strings.EqualFold(strings.TrimSpace(ans), "y") || strings.EqualFold(strings.TrimSpace(ans), "yes")
 }
 
@@ -706,6 +706,8 @@ func (c *ctx) prune(args []string) error {
 	if err != nil {
 		return err
 	}
+	dbFreed, _ := dbguard.PruneDumps(filepath.Join(s.Dir, "db"), hooks.DumpKeep, time.Duration(*days)*24*time.Hour)
+	freed += dbFreed
 	fmt.Fprintf(c.out, "Removed %d snapshot(s), freed %s.\n", n, human(freed))
 	return nil
 }
@@ -867,7 +869,7 @@ func trunc(s string, n int) string {
 
 func dirSize(p string) int64 {
 	var n int64
-	filepath.Walk(p, func(_ string, fi os.FileInfo, err error) error {
+	_ = filepath.Walk(p, func(_ string, fi os.FileInfo, err error) error {
 		if err == nil && fi.Mode().IsRegular() {
 			n += fi.Size()
 		}
