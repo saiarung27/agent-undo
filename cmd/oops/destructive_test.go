@@ -120,6 +120,9 @@ func fingerprint(t *testing.T, root string) string {
 	sort.Strings(lines)
 	st := exec.Command("git", "status", "--porcelain", "--ignored")
 	st.Dir = root
+	// Without this, git status may rewrite .git/index (to refresh file times)
+	// right after it was hashed above, and the comparison flakes.
+	st.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_CONFIG_GLOBAL=/dev/null")
 	out, _ := st.CombinedOutput()
 	var st2 []string
 	for _, l := range strings.Split(string(out), "\n") {
