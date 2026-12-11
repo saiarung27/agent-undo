@@ -1,13 +1,16 @@
 name: Release
 
-# Push a tag like v0.1.0 to build binaries for every platform and attach
-# them to a draft GitHub release (published by hand after a look).
+# Push a tag like v0.1.0 to test, build binaries for every platform, sign the
+# checksums with Sigstore (keyless, tied to this workflow), record build
+# provenance, and attach everything to a draft GitHub release.
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: write
+  id-token: write     # Sigstore keyless signing and provenance
+  attestations: write
 
 jobs:
   release:
@@ -20,9 +23,22 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./...
+      - uses: sigstore/cosign-installer@v3
+      - name: Release notes from CHANGELOG.md
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" '$0 ~ "^## "v"( |$)" {on=1; next} /^## / && on {exit} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no section for $v"; exit 1; }
+          cat "$RUNNER_TEMP/notes.md"
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"
-          args: release --clean
+          args: release --clean --release-notes ${{ runner.temp }}/notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt

@@ -33,7 +33,15 @@ oops install
 
 From source (Go 1.24+): `go install github.com/saiarung27/oopsguard/cmd/oops@latest`
 
-The install scripts download a release binary and check its SHA-256 before installing it.
+The install scripts download a release binary and check its SHA-256 before installing it. Every release's `checksums.txt` is signed with [Sigstore](https://www.sigstore.dev/) by the release workflow itself, and each file has a GitHub build attestation. To check a download by hand:
+
+```sh
+cosign verify-blob checksums.txt --signature checksums.txt.sig --certificate checksums.txt.pem \
+  --certificate-identity-regexp '^https://github.com/saiarung27/oopsguard/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --ignore-missing -c checksums.txt
+gh attestation verify oopsguard_linux_amd64.tar.gz --repo saiarung27/oopsguard
+```
 
 Restart running agent sessions after `oops install`. Codex asks you to trust new hooks once: run `/hooks` in Codex and approve it.
 
