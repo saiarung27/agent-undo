@@ -1,0 +1,233 @@
+package dbguard
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestDetect(t *testing.T) {
+	risky := map[string]string{
+		`psql -c "DROP TABLE users"`:                "postgres",
+		`psql $DATABASE_URL -c 'truncate orders'`:   "postgres",
+		`mysql -u root app -e "DELETE FROM users;"`: "mysql",
+		`sqlite3 dev.db "drop table posts"`:         "sqlite",
+		`sqlite3 dev.db "UPDATE users SET admin=1"`: "sqlite",
+		`npx prisma migrate reset --force`:          "",
+		`npx prisma db push --accept-data-loss`:     "",
+		`bin/rails db:drop`:                         "",
+		`rake db:reset`:                             "",
+		`python manage.py flush --noinput`:          "",
+		`php artisan migrate:fresh --seed`:          "",
+		`dropdb myapp_dev`:                          "postgres",
+		`supabase db reset`:                         "postgres",
+		`docker compose down -v`:                    "",
+		`redis-cli FLUSHALL`:                        "redis",
+		`mongosh app --eval "db.dropDatabase()"`:    "mongo",
+		`python -c "import sqlite3; sqlite3.connect('a.db').execute('DROP TABLE x')"`: "sqlite",
+		`psql postgres://u:p@db.example.com/app -c "ALTER TABLE t DROP COLUMN c"`:     "postgres",
+	}
+	for cmd, engine := range risky {
+		r := Detect(cmd)
+		if r == nil {
+			t.Errorf("not detected: %s", cmd)
+			continue
+		}
+		if r.Engine != engine {
+			t.Errorf("%s: engine %q want %q", cmd, r.Engine, engine)
+		}
+	}
+	safe := []string{
+		`git commit -m "drop table support from the parser"`,
+		`psql -c "select * from users"`,
+		`mysql app -e "DELETE FROM users WHERE id = 3"`,
+		`sqlite3 dev.db "UPDATE users SET name='x' WHERE id=1"`,
+		`npx prisma migrate dev`,
+		`rails db:migrate`,
+		`docker compose down`,
+		`grep -r "DROP TABLE" migrations/`,
+		`rm -rf node_modules`,
+	}
+	for _, cmd := range safe {
+		if r := Detect(cmd); r != nil {
+			t.Errorf("false positive (%s): %s", r.Reason, cmd)
+		}
+	}
+}
+
+func TestDetectReadsSQLFile(t *testing.T) {
+	d := t.TempDir()
+	f := filepath.Join(d, "wipe.sql")
+	os.WriteFile(f, []byte("BEGIN;\nDROP SCHEMA public CASCADE;\nCOMMIT;"), 0o644)
+	if r := Detect("psql app -f " + f); r == nil || !strings.Contains(r.Reason, "wipe.sql") {
+		t.Fatalf("got %+v", r)
+	}
+	os.WriteFile(f, []byte("select 1;"), 0o644)
+	if r := Detect("psql app -f " + f); r != nil {
+		t.Fatalf("false positive %+v", r)
+	}
+}
+
+func TestResolve(t *testing.T) {
+	root := t.TempDir()
+	// Command URL wins.
+	tg, err := Resolve(`psql "postgresql://me:secret@db:5433/shop" -c "drop table x"`, root, root, "postgres", nil)
+	if err != nil || tg.Engine != "postgres" || !strings.Contains(tg.URL, "secret") || strings.Contains(tg.Name(), "secret") {
+		t.Fatalf("url: %+v %v", tg, err)
+	}
+	// psql flags.
+	tg, err = Resolve(`psql -h localhost -p 5432 -U bob shop -c "drop table x"`, root, root, "postgres", nil)
+	if err != nil || tg.URL != "postgres://bob@localhost:5432/shop" {
+		t.Fatalf("flags: %+v %v", tg, err)
+	}
+	// dropdb positional
+	tg, err = Resolve(`dropdb -U bob shop_dev`, root, root, "postgres", nil)
+	if err != nil || !strings.HasSuffix(tg.URL, "/shop_dev") {
+		t.Fatalf("dropdb: %+v %v", tg, err)
+	}
+	// .env file, with .env.local overriding.
+	os.WriteFile(filepath.Join(root, ".env"), []byte("DATABASE_URL=\"postgres://a@h/one\"\n"), 0o600)
+	os.WriteFile(filepath.Join(root, ".env.local"), []byte("export DATABASE_URL=postgres://a@h/two # comment\n"), 0o600)
+	tg, err = Resolve(`npx prisma migrate reset`, root, root, "", nil)
+	if err != nil || tg.URL != "postgres://a@h/two" || tg.Source != "DATABASE_URL" {
+		t.Fatalf(".env: %+v %v", tg, err)
+	}
+	// Process env beats files.
+	tg, _ = Resolve(`npx prisma migrate reset`, root, root, "", []string{"DATABASE_URL=mysql://r:p@h:3307/three"})
+	if tg.Engine != "mysql" || !strings.HasSuffix(tg.URL, "/three") {
+		t.Fatalf("env: %+v", tg)
+	}
+	// Prisma sqlite, path relative to the schema file.
+	root2 := t.TempDir()
+	os.MkdirAll(filepath.Join(root2, "prisma"), 0o755)
+	os.WriteFile(filepath.Join(root2, "prisma", "schema.prisma"), []byte("datasource db {\n  provider = \"sqlite\"\n  url      = \"file:./dev.db\"\n}\n"), 0o644)
+	tg, err = Resolve(`npx prisma migrate reset`, root2, root2, "", nil)
+	if err != nil || tg.Engine != "sqlite" || tg.Path != filepath.Join(root2, "prisma", "dev.db") {
+		t.Fatalf("prisma: %+v %v", tg, err)
+	}
+	// Nothing to find.
+	if _, err := Resolve(`npx prisma migrate reset`, t.TempDir(), t.TempDir(), "", nil); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestMaskURL(t *testing.T) {
+	if got := MaskURL("postgres://u:hunter2@h/db?password=x"); strings.Contains(got, "hunter2") || !strings.HasSuffix(got, "password=xxxxx") {
+		t.Fatal(got)
+	}
+}
+
+func makeSQLite(t *testing.T, path, sql string) {
+	t.Helper()
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 needed to create a SQLite file")
+	}
+	out, err := exec.Command(py, "-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.executescript(sys.argv[2]); c.commit()", path, sql).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+}
+
+func querySQLite(t *testing.T, path, q string) string {
+	out, err := exec.Command("python3", "-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute(sys.argv[2]).fetchall())", path, q).CombinedOutput()
+	if err != nil {
+		return "ERR " + string(out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestSQLiteDumpAndRestore(t *testing.T) {
+	d := t.TempDir()
+	db := filepath.Join(d, "app.db")
+	makeSQLite(t, db, "create table users(id int, name text); insert into users values (1,'ada'),(2,'linus');")
+	dumps := filepath.Join(d, "dumps")
+	dp, err := TakeDump(dumps, &Target{Engine: "sqlite", Path: db}, "sqlite3 app.db 'drop table users'", "DROP statement")
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeSQLite(t, db, "drop table users;")
+	if q := querySQLite(t, db, "select count(*) from users"); !strings.HasPrefix(q, "ERR") {
+		t.Fatalf("table should be gone: %s", q)
+	}
+	if err := RestoreDump(dumps, *dp, ""); err != nil {
+		t.Fatal(err)
+	}
+	if q := querySQLite(t, db, "select count(*) from users"); q != "[(2,)]" {
+		t.Fatalf("after restore: %s", q)
+	}
+	ds, _ := ListDumps(dumps)
+	if len(ds) != 2 { // the dump + the pre-restore copy
+		t.Fatalf("dumps: %d", len(ds))
+	}
+}
+
+func TestMissingToolFailsClearly(t *testing.T) {
+	old := lookPath
+	lookPath = func(string) (string, error) { return "", os.ErrNotExist }
+	defer func() { lookPath = old }()
+	_, err := TakeDump(t.TempDir(), &Target{Engine: "postgres", URL: "postgres://x@127.0.0.1:1/db"}, "dropdb db", "dropdb")
+	if err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUnreachablePostgresFails(t *testing.T) {
+	if _, err := exec.LookPath("pg_dump"); err != nil {
+		t.Skip("pg_dump not installed")
+	}
+	_, err := TakeDump(t.TempDir(), &Target{Engine: "postgres", URL: "postgres://x@127.0.0.1:1/nope?connect_timeout=2"}, "dropdb nope", "dropdb")
+	if err == nil {
+		t.Fatal("expected failure")
+	}
+}
+
+// TestPostgresRoundTrip needs a real server: set OOPS_PG_TEST_URL to a
+// superuser URL such as postgres://postgres@127.0.0.1:5432/postgres.
+func TestPostgresRoundTrip(t *testing.T) {
+	admin := os.Getenv("OOPS_PG_TEST_URL")
+	if admin == "" {
+		t.Skip("set OOPS_PG_TEST_URL to run")
+	}
+	psql := func(url, sql string) string {
+		out, err := exec.Command("psql", url, "-v", "ON_ERROR_STOP=1", "-tAc", sql).CombinedOutput()
+		if err != nil {
+			return "ERR " + string(out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	psql(admin, "DROP DATABASE IF EXISTS oops_test")
+	if out := psql(admin, "CREATE DATABASE oops_test"); strings.HasPrefix(out, "ERR") {
+		t.Fatal(out)
+	}
+	dbURL := strings.TrimSuffix(admin, "/postgres") + "/oops_test"
+	psql(dbURL, "create table users(id int primary key, name text); insert into users values (1,'ada'),(2,'grace')")
+
+	cmd := `psql ` + dbURL + ` -c "DROP DATABASE oops_test"`
+	risk := Detect(cmd)
+	if risk == nil || risk.Engine != "postgres" {
+		t.Fatalf("detect: %+v", risk)
+	}
+	tg, err := Resolve(cmd, ".", ".", risk.Engine, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dumps := t.TempDir()
+	dp, err := TakeDump(dumps, tg, cmd, risk.Reason)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The disaster: the whole database is dropped.
+	if out := psql(admin, "DROP DATABASE oops_test"); strings.HasPrefix(out, "ERR") {
+		t.Fatal(out)
+	}
+	if err := RestoreDump(dumps, *dp, dbURL); err != nil {
+		t.Fatal(err)
+	}
+	if got := psql(dbURL, "select string_agg(name, ',' order by id) from users"); got != "ada,grace" {
+		t.Fatalf("after restore: %q", got)
+	}
+	psql(admin, "DROP DATABASE IF EXISTS oops_test")
+}

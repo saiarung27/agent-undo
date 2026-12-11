@@ -193,7 +193,7 @@ func TestUndoSkipsSnapshotsTakenAfterTheDamage(t *testing.T) {
 	take(t, s, "rm -rf src")
 	os.RemoveAll(filepath.Join(root, "src"))
 	write(t, root, "out.log", "test output") // agent keeps going
-	take(t, s, "npm test")                    // snapshot of the damaged state
+	take(t, s, "npm test")                   // snapshot of the damaged state
 	if _, err := s.Undo(); err != nil {
 		t.Fatal(err)
 	}
