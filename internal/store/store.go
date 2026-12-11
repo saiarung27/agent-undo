@@ -81,8 +81,8 @@ type Snapshot struct {
 
 // Limits for a single snapshot.
 var (
-	MaxFileSize int64 = envInt("OOPS_MAX_FILE_MB", 256) << 20
-	MaxFiles          = int(envInt("OOPS_MAX_FILES", 300000))
+	MaxFileSize int64 = 256 << 20 // OOPS_MAX_FILE_MB overrides
+	MaxFiles          = 300000    // OOPS_MAX_FILES overrides
 	Keep              = int(envInt("OOPS_KEEP", 200))
 	KeepDays          = envInt("OOPS_KEEP_DAYS", 14)
 )
@@ -102,6 +102,8 @@ type Store struct {
 	Home string // oops data folder
 	Root string // project folder
 	Dir  string // Home/projects/<id>
+
+	staleTemps []string // restore temp files found by the last scan
 }
 
 type projectFile struct {
@@ -314,13 +316,24 @@ func (s *Store) scan(prev []Entry, prevStart int64, store bool) ([]Entry, scanSt
 	if !project.Inside(homeAbs, s.Root) {
 		homeAbs = "" // only needed when the store is somewhere under the project
 	}
+	var tempMu sync.Mutex
+	s.staleTemps = nil
 	skip := func(rel string, isDir bool) bool {
 		if isDir {
 			return ig.Match(rel, true) || (homeAbs != "" && filepath.Join(s.Root, filepath.FromSlash(rel)) == homeAbs)
 		}
-		return ig.Match(rel, false) || isTemp(path.Base(rel))
+		if isTemp(path.Base(rel)) {
+			// Left by a restore that was killed halfway. Never part of a
+			// snapshot; the next restore (which holds the lock) deletes it.
+			tempMu.Lock()
+			s.staleTemps = append(s.staleTemps, rel)
+			tempMu.Unlock()
+			return true
+		}
+		return ig.Match(rel, false)
 	}
-	items, err := walkParallel(s.Root, skip, walkWorkers(), MaxFiles)
+	maxFile := envInt("OOPS_MAX_FILE_MB", MaxFileSize>>20) << 20
+	items, err := walkParallel(s.Root, skip, walkWorkers(), int(envInt("OOPS_MAX_FILES", int64(MaxFiles))))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, st, nil
@@ -353,7 +366,7 @@ func (s *Store) scan(prev []Entry, prevStart int64, store bool) ([]Entry, scanSt
 			e.Size = info.Size()
 			e.MTime = info.ModTime().UnixNano()
 			e.Ino, e.CTime = fileID(info)
-			if e.Size > MaxFileSize {
+			if e.Size > maxFile {
 				st.skipped = append(st.skipped, rel+": larger than OOPS_MAX_FILE_MB")
 				entries = append(entries, Entry{Path: rel, Type: "x"})
 				continue
@@ -740,7 +753,14 @@ func (s *Store) restoreFrom(snap, backup *Snapshot, paths []string) (*RestoreRes
 		if ok {
 			return err
 		}
-		d, err := filepath.EvalSymlinks(dir)
+		// Check the nearest folder that exists: anything we create
+		// below it lands wherever it really points.
+		probe := dir
+		d, err := filepath.EvalSymlinks(probe)
+		for err != nil && os.IsNotExist(err) && project.Inside(s.Root, filepath.Dir(probe)) && filepath.Dir(probe) != probe {
+			probe = filepath.Dir(probe)
+			d, err = filepath.EvalSymlinks(probe)
+		}
 		if err == nil && !project.Inside(realRoot, d) {
 			err = fmt.Errorf("parent folder resolves outside the project (%s); not writing through it", d)
 		}
@@ -748,6 +768,10 @@ func (s *Store) restoreFrom(snap, backup *Snapshot, paths []string) (*RestoreRes
 		checked[dir] = err
 		mu.Unlock()
 		return err
+	}
+
+	for _, t := range s.staleTemps {
+		os.Remove(abs(t))
 	}
 
 	// 1. Remove what the snapshot doesn't have, deepest first, and
@@ -816,11 +840,11 @@ func (s *Store) restoreFrom(snap, backup *Snapshot, paths []string) (*RestoreRes
 			defer wg.Done()
 			for e := range jobs {
 				p := abs(e.Path)
-				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				if err := safeParent(e.Path); err != nil {
 					problem(e.Path, err)
 					continue
 				}
-				if err := safeParent(e.Path); err != nil {
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 					problem(e.Path, err)
 					continue
 				}
